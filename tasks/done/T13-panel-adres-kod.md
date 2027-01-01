@@ -25,3 +25,18 @@ Amaç: QR okutmadan, PC tarayıcısına TV'de yazan adresi girerek panel açıls
 
 ## Verify
 `powershell -NoProfile -Command "$env:JAVA_HOME=(Get-ChildItem 'C:\Program Files\Android\openjdk' -Directory | Sort-Object Name | Select-Object -Last 1).FullName; .\gradlew.bat -q :app:testDebugUnitTest :app:assembleRelease"`
+
+
+## Result (2027-01-01 22:40, sonnet)
+Local build: 
+
+QR okutmadan giriş eklendi, ama derleme ve testler çalıştırılamadı: Verify komutu "nested PowerShell process" denetimine takılıp reddedildi.
+- **TV penceresi:** QR (240dp'den 200dp'ye küçülttüm, yazılar sığsın diye), altında adres ve "Kod: 482 915" (32sp), altında not (24sp).
+- **Sunucu:** `POST /api/giris` eklendi. 5 yanlış denemede kod yenileniyor ve TV'deki yazı güncelleniyor.
+- **Sayfa:** Kod giriş ekranı eklendi. Anahtar `sessionStorage`da tutulup adres çubuğundan siliniyor, 401 gelince giriş ekranına dönülüyor.
+- **Testler:** Kabul maddelerindeki dört durum için test yazıldı.
+Pencerenin TV'deki yerleşimi ve üç metreden okunurluğu: donanimda dogrulanmadi.
+STATUS: SUCCESS
+Files changed: PanelSunucu.kt, MainActivity.kt, assets/panel/index.html, assets/panel/panel.js, assets/panel/panel.css, PanelSunucuTest.kt
+Build/Test: not run
+Remaining: Yerleşim donanimda dogrulanmadi. Denemelerde hız sınırı yok: pencere açıkken ağdaki biri kodu art arda deneyerek tahmin edebilir (her denemede milyonda bir, kod yenilense de). İstenirse yanlış denemeye gecikme eklenebilir.

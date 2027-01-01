@@ -16,14 +16,15 @@ class PanelSunucuTest {
     private val adres = InetAddress.getByName("127.0.0.1")
     private val oneri = OzelGun("mirac-2029-12", "Miraç Kandili", Tur.KANDIL, 12, 3, 2029, 1, "Miraç Kandiliniz mübarek olsun", null, false, acik = false, tahmini = true)
     private val yollar = panelYollari({ "panel".toByteArray() }, { gunler }, { gunler = it; true }, { ayar }, { ayar = it }, { listOf(oneri) })
-    private val sunucu = PanelSunucu(adres, yollar, portlar = 0..0)
+    @Volatile private var yenilenenKod: String? = null
+    private val sunucu = PanelSunucu(adres, yollar, portlar = 0..0, kodDegisti = { yenilenenKod = it })
 
     @After fun kapat() = sunucu.close()
 
     private fun istek(
         yontem: String, yol: String, govde: String = "", anahtar: String? = sunucu.anahtar,
-        host: String = "127.0.0.1:${sunucu.port}", uzunluk: Int = govde.toByteArray().size,
-    ): String = Socket(adres, sunucu.port).use { s ->
+        host: String = "127.0.0.1:${sunucu.port}", uzunluk: Int = govde.toByteArray().size, port: Int = sunucu.port,
+    ): String = Socket(adres, port).use { s ->
         val x = anahtar?.let { "X-Anahtar: $it\r\n" } ?: ""
         s.soTimeout = 5000
         s.getOutputStream().write("$yontem $yol HTTP/1.1\r\nHost: $host\r\n${x}Content-Length: $uzunluk\r\n\r\n$govde".toByteArray())
@@ -50,6 +51,45 @@ class PanelSunucuTest {
             assertEquals(oneri.yazi, Din.at(an, null).text)
         } finally {
             Din.yukle(emptyList())
+        }
+    }
+
+    private fun giris(kod: String) = istek("POST", "/api/giris", """{"kod":"$kod"}""", anahtar = null)
+
+    private fun yanlisKod() = if (sunucu.kod == "000000") "111111" else "000000"
+
+    @Test fun dogruKodAnahtariVerir() {
+        assertTrue(sunucu.kod.matches(Regex("\\d{6}")))
+        val yanit = giris(sunucu.kod.chunked(3).joinToString(" "))
+        assertEquals(200, kod(yanit))
+        assertTrue(yanit.contains(sunucu.anahtar))
+        assertEquals(403, kod(istek("POST", "/api/giris", """{"kod":"${sunucu.kod}"}""", host = "ornek.com")))
+    }
+
+    @Test fun yanlisKodAnahtarVermez() {
+        val yanit = giris(yanlisKod())
+        assertEquals(403, kod(yanit))
+        assertFalse(yanit.contains(sunucu.anahtar))
+        assertEquals(400, kod(istek("POST", "/api/giris", "{bozuk", anahtar = null)))
+    }
+
+    @Test fun besYanlistaKodYenilenir() {
+        val eski = sunucu.kod
+        repeat(4) { assertEquals(403, kod(giris(yanlisKod()))) }
+        assertEquals(eski, sunucu.kod)
+        assertTrue(giris(yanlisKod()).contains("Kod değişti"))
+        assertFalse(eski == sunucu.kod)
+        assertEquals(sunucu.kod, yenilenenKod)
+        assertEquals(403, kod(giris(eski)))
+        assertEquals(200, kod(giris(sunucu.kod)))
+    }
+
+    @Test fun kapanincaAnahtarGecersiz() {
+        sunucu.close()
+        assertTrue(runCatching { istek("GET", "/api/ayarlar") }.isFailure)
+        PanelSunucu(adres, yollar, portlar = 0..0).use {
+            val yanit = istek("GET", "/api/ayarlar", host = "127.0.0.1:${it.port}", port = it.port)
+            assertEquals(401, kod(yanit))
         }
     }
 

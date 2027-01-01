@@ -395,8 +395,15 @@ class MainActivity : Activity() {
         val pencere = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Telefondan yönet").setPositiveButton("Kapat", null).create()
         val adres = PanelSunucu.yerelAdres()
+        val kodYazisi = TextView(this)
+        fun koduYaz(kod: String) { kodYazisi.text = "Kod: ${kod.chunked(3).joinToString(" ")}" }
         val sunucu = adres?.let {
-            runCatching { PanelSunucu(it, yollar(), { runOnUiThread { pencere.dismiss() } }) }.getOrNull()
+            runCatching {
+                PanelSunucu(
+                    it, yollar(), { runOnUiThread { pencere.dismiss() } },
+                    kodDegisti = { yeni -> runOnUiThread { koduYaz(yeni) } },
+                )
+            }.getOrNull()
         }
         if (sunucu == null) {
             pencere.setMessage(
@@ -409,11 +416,22 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(16), dp(12), dp(16), 0)
-                addView(ImageView(context).apply { setImageBitmap(qr(sunucu.url, dp(240))) }, LinearLayout.LayoutParams(dp(240), dp(240)))
+                addView(ImageView(context).apply { setImageBitmap(qr(sunucu.url, dp(200))) }, LinearLayout.LayoutParams(dp(200), dp(200)))
                 addView(TextView(context).apply {
-                    text = "Aynı ağdaki telefonla QR kodu okutun\n${sunucu.gorunenAdres}"
+                    text = sunucu.gorunenAdres.removePrefix("http://")
+                    textSize = 32f
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(12), 0, 0)
+                    setPadding(0, dp(8), 0, 0)
+                })
+                koduYaz(sunucu.kod)
+                addView(kodYazisi.apply {
+                    textSize = 32f
+                    gravity = Gravity.CENTER
+                })
+                addView(TextView(context).apply {
+                    text = "Aynı ağdaki telefon ya da bilgisayarın tarayıcısına yaz"
+                    textSize = 24f
+                    gravity = Gravity.CENTER
                 })
             }
             pencere.setView(kutu)

@@ -37,18 +37,30 @@ class Yol(val yontem: String, val yol: String, val sinir: Int = PanelSunucu.GOVD
 
 /**
  * Yerel ağdaki tarayıcıya paneli sunan küçük HTTP/1.1 sunucusu. Her bağlantı tek istek taşır.
- * `/api/` yolları `X-Anahtar` başlığı ister. Anahtar ve istekler loga yazılmaz.
+ * `/api/` yolları `X-Anahtar` başlığı ister; tek istisna, TV'deki [kod] karşılığında anahtarı veren
+ * `POST /api/giris`. Anahtar, kod ve istekler loga yazılmaz.
  */
 class PanelSunucu(
     private val adres: InetAddress,
-    private val yollar: List<Yol>,
+    yollar: List<Yol>,
     private val durdu: () -> Unit = {},
     portlar: IntRange = PORT..PORT + 5,
     private val bostaMs: Long = 15 * 60_000L,
     private val istekMs: Long = 10_000L,
+    /** Çok sayıda yanlış denemede kod yenilenince sunucu iş parçacığından çağrılır. */
+    private val kodDegisti: (String) -> Unit = {},
 ) : Closeable {
+    private val rastgele = SecureRandom()
+
     /** Her sunucuda yeni, 128 bit. */
-    val anahtar: String = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+    val anahtar: String = ByteArray(16).also(rastgele::nextBytes).joinToString("") { "%02x".format(it) }
+
+    /** TV'de gösterilen 6 haneli giriş kodu. */
+    @Volatile var kod: String = yeniKod()
+        private set
+    private var yanlis = 0
+    private val kodKilidi = Any()
+    private val yollar = yollar + Yol("POST", GIRIS_YOLU, GIRIS_SINIRI, ::girisYap)
 
     private val soket: ServerSocket = bagla(portlar)
     val port: Int = soket.localPort
@@ -140,7 +152,7 @@ class PanelSunucu(
         if (basliklar["host"] != ev) return Yanit.hata(403, "Erişim reddedildi")
         val yontem = ilk[0]
         val yol = ilk[1].substringBefore('?')
-        if (yol.startsWith("/api/") && !MessageDigest.isEqual(anahtar.toByteArray(), (basliklar["x-anahtar"] ?: "").toByteArray()))
+        if (yol.startsWith("/api/") && yol != GIRIS_YOLU && !MessageDigest.isEqual(anahtar.toByteArray(), (basliklar["x-anahtar"] ?: "").toByteArray()))
             return Yanit.hata(401, "Anahtar geçersiz; QR kodu yeniden okutun")
         val ayniYol = yollar.filter { it.yol == yol }
         if (ayniYol.isEmpty()) return Yanit.hata(404, "Bulunamadı")
@@ -163,6 +175,27 @@ class PanelSunucu(
             Yanit.hata(400, e.message ?: "Geçersiz veri")
         } catch (e: Exception) {
             Yanit.hata(500, "İşlem yapılamadı")
+        }
+    }
+
+    private fun yeniKod() = "%06d".format(java.util.Locale.ROOT, rastgele.nextInt(1_000_000))
+
+    private fun girisYap(govde: ByteArray): Yanit {
+        val gelen = requireNotNull(runCatching { JSONObject(govde.toString(Charsets.UTF_8)).getString("kod") }.getOrNull()) {
+            "Bozuk JSON: kod bekleniyor"
+        }.filterNot(Char::isWhitespace)
+        return synchronized(kodKilidi) {
+            if (MessageDigest.isEqual(kod.toByteArray(), gelen.toByteArray())) {
+                Yanit.json(JSONObject().put("anahtar", anahtar).toString())
+            } else if (++yanlis < EN_COK_YANLIS) {
+                Yanit.hata(403, "Kod yanlış")
+            } else {
+                yanlis = 0
+                val eski = kod
+                while (kod == eski) kod = yeniKod()
+                kodDegisti(kod)
+                Yanit.hata(403, "Kod değişti, TV'ye bak")
+            }
         }
     }
 
@@ -207,6 +240,9 @@ class PanelSunucu(
         const val GOVDE_SINIRI = 256 * 1024
         private const val BASLIK_SINIRI = 8 * 1024
         private const val EN_COK_BAGLANTI = 4
+        private const val GIRIS_YOLU = "/api/giris"
+        private const val GIRIS_SINIRI = 256
+        private const val EN_COK_YANLIS = 5
 
         /** Yerel ağdaki IPv4 adresi (önce Ethernet, sonra Wi-Fi); yoksa null. VPN ve mobil arayüzler sayılmaz. */
         fun yerelAdres(): InetAddress? = runCatching {

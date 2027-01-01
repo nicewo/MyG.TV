@@ -1,6 +1,7 @@
 'use strict';
 
-const KOPTU = "Bağlantı koptu. TV'den QR'ı yeniden aç.";
+const KOPTU = "Bağlantı koptu. TV'de \"Telefondan yönet\"i yeniden aç.";
+const ANAHTAR = 'myg-anahtar';
 const HARFLER = 'ABCDEGHIKLMNORSTUVYZÇŞİÜ '; // Mahya yazı tipi (Din.kt)
 const TASLAK = 'myg-taslak';
 const $ = id => document.getElementById(id);
@@ -32,19 +33,46 @@ function durum(metin, hata) {
   p.hidden = !metin;
 }
 
+let anahtar = '';
+try { anahtar = sessionStorage.getItem(ANAHTAR) || ''; } catch (e) { /* depolama kapalı */ }
+
+function anahtarYaz(yeni) {
+  anahtar = yeni;
+  try { sessionStorage.setItem(ANAHTAR, yeni); } catch (e) { /* depolama kapalı */ }
+}
+
+/* QR'daki anahtar saklanır ve adres çubuğundan silinir. */
+function adrestenAl() {
+  if (!location.hash.slice(1)) return;
+  anahtarYaz(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+}
+
+function girisGoster() {
+  anahtarYaz('');
+  durum('');
+  $('icerik').hidden = true;
+  $('yeniden').hidden = true;
+  $('giris').hidden = false;
+  $('g-kod').focus();
+}
+
 async function api(yontem, yol, govde) {
   const iptal = new AbortController();
   const sure = setTimeout(() => iptal.abort(), 8000);
   let yanit, veri;
   try {
-    yanit = await fetch(yol, { method: yontem, body: govde, signal: iptal.signal, headers: { 'X-Anahtar': location.hash.slice(1) } });
+    yanit = await fetch(yol, { method: yontem, body: govde, signal: iptal.signal, headers: { 'X-Anahtar': anahtar } });
     veri = await yanit.json();
   } catch (e) {
     throw new Error(KOPTU);
   } finally {
     clearTimeout(sure);
   }
-  if (yanit.status === 401) throw new Error(KOPTU);
+  if (yanit.status === 401) {
+    girisGoster();
+    throw new Error("TV'deki kodu yazın.");
+  }
   if (!yanit.ok) throw new Error(veri.hata || 'İşlem yapılamadı');
   return veri;
 }
@@ -262,7 +290,25 @@ $('oner').addEventListener('click', async () => {
   oneriCiz();
 });
 
+async function girisDene() {
+  const kod = $('g-kod').value.replace(/\s/g, '');
+  if (!/^\d{6}$/.test(kod) || $('g-kod').readOnly) return;
+  $('g-kod').readOnly = true;
+  $('g-hata').textContent = '';
+  try {
+    anahtarYaz((await api('POST', '/api/giris', JSON.stringify({ kod }))).anahtar);
+    $('giris').hidden = true;
+    yukle();
+  } catch (e) {
+    $('g-hata').textContent = e.message;
+  }
+  $('g-kod').value = '';
+  $('g-kod').readOnly = false;
+}
+
 async function yukle() {
+  if (!anahtar) return girisGoster();
+  $('giris').hidden = true;
   $('yeniden').hidden = true;
   durum('Yükleniyor…');
   try {
@@ -272,7 +318,7 @@ async function yukle() {
     $('oneri-yil').value = Math.max(...asil.map(g => g.yil || 0)) + 1;
   } catch (e) {
     durum(e.message, true);
-    $('yeniden').hidden = false;
+    $('yeniden').hidden = !anahtar;
     return;
   }
   durum('');
@@ -291,5 +337,8 @@ async function yukle() {
 
 $('yeniden').addEventListener('click', yukle);
 // Yeni QR aynı sekmede açılırsa yalnız # sonrası değişir.
-window.addEventListener('hashchange', yukle);
+window.addEventListener('hashchange', () => { adrestenAl(); yukle(); });
+$('g-kod').addEventListener('input', girisDene);
+$('giris').addEventListener('submit', olay => { olay.preventDefault(); girisDene(); });
+adrestenAl();
 yukle();
