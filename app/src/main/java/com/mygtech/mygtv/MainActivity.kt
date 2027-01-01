@@ -450,7 +450,26 @@ class MainActivity : Activity() {
             }
         },
         ayarOku = { Ayarlar.oku(this) },
-        ayarYaz = { ayar -> anaIsParcaciginda { Ayarlar.kaydet(this, ayar) } },
+        // render: kapatılan ya da açılan sıralar içerik değişmese de hemen güncellenir.
+        ayarYaz = { ayar -> anaIsParcaciginda { Ayarlar.kaydet(this, ayar); render() } },
+        uygulamalar = UygulamaKaynagi(
+            oku = {
+                anaIsParcaciginda {
+                    UygulamaDurumu(apps.map { Uygulama(it.pkg, it.label) }, store.favorites, store.hidden, store.locked)
+                }
+            },
+            yaz = { favoriler, gizli -> anaIsParcaciginda { store.favorites = favoriler; store.hidden = gizli; render() } },
+            ikon = { paket ->
+                anaIsParcaciginda { apps.firstOrNull { it.pkg == paket }?.art }?.let { resim ->
+                    java.io.ByteArrayOutputStream().also { resim.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                }
+            },
+        ),
+        sehir = SehirKaynagi(
+            simdiki = { anaIsParcaciginda { weather.city } },
+            ara = weather::ara,
+            sec = { secilen -> anaIsParcaciginda { weather.city = secilen; refreshSky() } },
+        ),
     )
 
     private fun <T> anaIsParcaciginda(islem: () -> T): T {

@@ -12,6 +12,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
@@ -255,6 +256,20 @@ class PanelSunucu(
     }
 }
 
+class Uygulama(val paket: String, val ad: String)
+
+/** [kurulu] TV'de açılabilen uygulamalardır. [kilitli] kümesi panele yalnız uygulama başına bilgi olarak gider. */
+class UygulamaDurumu(val kurulu: List<Uygulama>, val favoriler: List<String>, val gizli: Set<String>, val kilitli: Set<String>)
+
+class UygulamaKaynagi(
+    val oku: () -> UygulamaDurumu,
+    val yaz: (favoriler: List<String>, gizli: Set<String>) -> Unit,
+    /** PNG kart resmi; paket kurulu değilse null. */
+    val ikon: (String) -> ByteArray?,
+)
+
+class SehirKaynagi(val simdiki: () -> City?, val ara: (String) -> List<City>, val sec: (City) -> Unit)
+
 /**
  * Panel dosyaları ve `/api/` yolları. [dosya] `panel/` altındaki dosyayı okur;
  * [gunlerYaz] kayıtlar sınırı aşarsa ya da yazılamazsa false döner.
@@ -266,7 +281,9 @@ fun panelYollari(
     ayarOku: () -> Ayarlar,
     ayarYaz: (Ayarlar) -> Unit,
     oner: (Int) -> List<OzelGun> = { Gunler.oner(it) },
-): List<Yol> = listOf(
+    uygulamalar: UygulamaKaynagi? = null,
+    sehir: SehirKaynagi? = null,
+): List<Yol> = uygulamalar?.let(::uygulamaYollari).orEmpty() + sehir?.let(::sehirYollari).orEmpty() + listOf(
     Yol("GET", "/") { Yanit(200, dosya("index.html"), "text/html; charset=utf-8") },
     Yol("GET", "/panel.css") { Yanit(200, dosya("panel.css"), "text/css; charset=utf-8") },
     Yol("GET", "/panel.js") { Yanit(200, dosya("panel.js"), "text/javascript; charset=utf-8") },
@@ -283,6 +300,73 @@ fun panelYollari(
         Yanit.json(ayarOku().json())
     },
 )
+
+private fun uygulamaYollari(k: UygulamaKaynagi) = listOf(
+    Yol("GET", "/api/uygulamalar") { Yanit.json(uygulamaJson(k.oku())) },
+    Yol("PUT", "/api/uygulamalar") {
+        uygulamaKaydet(it.toString(Charsets.UTF_8), k)
+        Yanit.json(uygulamaJson(k.oku()))
+    },
+    Yol("GET", "/api/ikon") { k.ikon(sorgu(it, "p"))?.let { png -> Yanit(200, png, "image/png") } ?: Yanit.hata(404, "Bulunamadı") },
+)
+
+/** Kalkmış uygulamalar favorilerden düşer. */
+private fun uygulamaJson(d: UygulamaDurumu): String {
+    val kurulu = d.kurulu.mapTo(HashSet()) { it.paket }
+    val liste = JSONArray(d.kurulu.map {
+        JSONObject().put("paket", it.paket).put("ad", it.ad).put("gizli", it.paket in d.gizli).put("kilitli", it.paket in d.kilitli)
+    })
+    return JSONObject().put("uygulamalar", liste).put("favoriler", JSONArray(d.favoriler.filter { it in kurulu })).toString()
+}
+
+/** Kurulu olmayan paket yazılmaz; kilitli uygulamanın gizliliği TV'deki hâlinde kalır. */
+private fun uygulamaKaydet(metin: String, k: UygulamaKaynagi) {
+    val gelen = requireNotNull(runCatching { JSONObject(metin) }.getOrNull()) { "Bozuk JSON: uygulama listesi bekleniyor" }
+    fun paketler(ad: String): List<String>? {
+        if (!gelen.has(ad)) return null
+        val dizi = requireNotNull(gelen.optJSONArray(ad)) { "'$ad' alanının türü yanlış" }
+        return (0 until dizi.length()).map { requireNotNull(dizi.get(it) as? String) { "'$ad' alanının türü yanlış" } }
+    }
+    val favoriler = paketler("favoriler")
+    val gizli = paketler("gizli")
+    require(favoriler == null || favoriler.distinct().size == favoriler.size) { "Aynı uygulama favorilerde iki kez var" }
+    val d = k.oku()
+    val kurulu = d.kurulu.mapTo(HashSet()) { it.paket }
+    val degisebilir = kurulu - d.kilitli
+    k.yaz(
+        (favoriler ?: d.favoriler).filter { it in kurulu },
+        if (gizli == null) d.gizli else gizli.filterTo(HashSet()) { it in degisebilir } + (d.gizli - degisebilir),
+    )
+}
+
+private fun sehirYollari(k: SehirKaynagi) = listOf(
+    Yol("GET", "/api/sehir") { Yanit.json(JSONObject().put("ad", k.simdiki()?.name ?: "").toString()) },
+    Yol("PUT", "/api/sehir") {
+        val sehir = sehirCoz(it.toString(Charsets.UTF_8))
+        k.sec(sehir)
+        Yanit.json(JSONObject().put("ad", sehir.name).toString())
+    },
+    Yol("GET", "/api/sehir-ara") {
+        val aranan = sorgu(it, "q").trim()
+        require(aranan.length in 2..80) { "En az 2 harf yazın" }
+        Yanit.json(JSONArray(k.ara(aranan).map { c ->
+            JSONObject().put("ad", c.name).put("ayrinti", c.detail).put("enlem", c.lat).put("boylam", c.lon)
+        }).toString())
+    },
+)
+
+private fun sehirCoz(metin: String): City {
+    val o = runCatching { JSONObject(metin) }.getOrNull()
+    val ad = (o?.opt("ad") as? String)?.trim().orEmpty()
+    val enlem = (o?.opt("enlem") as? Number)?.toDouble() ?: Double.NaN
+    val boylam = (o?.opt("boylam") as? Number)?.toDouble() ?: Double.NaN
+    require(ad.length in 1..80 && enlem in -90.0..90.0 && boylam in -180.0..180.0) { "Geçersiz şehir" }
+    return City(ad, "", enlem, boylam)
+}
+
+/** GET sorgusundaki [ad] değeri; yoksa boş. Bozuk kaçış dizisi 400 döndürür. */
+private fun sorgu(ham: ByteArray, ad: String): String = ham.toString(Charsets.UTF_8).split('&')
+    .firstOrNull { it.startsWith("$ad=") }?.let { URLDecoder.decode(it.substringAfter('='), "UTF-8") }.orEmpty()
 
 /** Dosyadan okumanın aksine hatalı kayıt atlanmaz, istek bütünüyle reddedilir. */
 private fun gunleriCoz(metin: String): List<OzelGun> {

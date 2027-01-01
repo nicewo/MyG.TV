@@ -324,6 +324,7 @@ async function yukle() {
   durum('');
   $('icerik').hidden = false;
   ciz();
+  sekmeYukle();
   try {
     const t = JSON.parse(localStorage.getItem(TASLAK));
     if (t) {
@@ -333,6 +334,184 @@ async function yukle() {
   } catch (e) {
     taslakSil();
   }
+}
+
+/* Sekmeler: Ekran ve Uygulamalar her açılışta TV'den yeniden okunur. */
+let sekme = 'gunler';
+
+async function sekmeYukle() {
+  try {
+    if (sekme === 'ekran') {
+      const [ayar, sehir] = await Promise.all([api('GET', '/api/ayarlar'), api('GET', '/api/sehir')]);
+      ayarDoldur(ayar);
+      sehirYaz(sehir.ad);
+    } else if (sekme === 'uygulamalar') {
+      uygulamaCiz(await api('GET', '/api/uygulamalar'));
+    }
+  } catch (e) {
+    durum(e.message, true);
+  }
+}
+
+for (const b of document.querySelectorAll('nav [data-sekme]')) {
+  b.addEventListener('click', () => {
+    sekme = b.dataset.sekme;
+    for (const d of document.querySelectorAll('nav [data-sekme]')) d.classList.toggle('secili', d === b);
+    for (const ad of ['gunler', 'ekran', 'uygulamalar']) $(ad).hidden = ad !== sekme;
+    durum('');
+    if (!$('icerik').hidden) sekmeYukle();
+  });
+}
+
+/* Ekran */
+const SELAMLAR = { sabah: 'Günaydın', gunduz: 'İyi günler', aksam: 'İyi akşamlar', gece: 'İyi geceler' };
+const ANAHTARLAR = ['devam', 'oneriler', 'fisek', 'mahya', 'sayac', 'cerceve'];
+const VARSAYILAN = { sabah: '', gunduz: '', aksam: '', gece: '', devam: true, oneriler: true, fisek: true, mahya: true, sayac: true, cerceve: true, resimDk: 30 };
+
+function onizle() {
+  for (const [ad, yazi] of Object.entries(SELAMLAR)) $('o-' + ad).textContent = "TV'de: " + ($('a-' + ad).value.trim() || yazi);
+  $('o-resimDk').textContent = 'Resim ' + ($('a-resimDk').value || VARSAYILAN.resimDk) + ' dakikada bir değişir.';
+}
+
+function ayarDoldur(a) {
+  for (const ad of [...Object.keys(SELAMLAR), 'resimDk']) $('a-' + ad).value = a[ad];
+  for (const ad of ANAHTARLAR) $('a-' + ad).checked = a[ad];
+  onizle();
+}
+
+async function ayarKaydet(ayar) {
+  durum('Kaydediliyor…');
+  try {
+    ayarDoldur(await api('PUT', '/api/ayarlar', JSON.stringify(ayar)));
+    durum("TV'ye kaydedildi");
+  } catch (e) {
+    durum(e.message, true);
+  }
+}
+
+$('ayar-form').addEventListener('input', onizle);
+$('ayar-form').addEventListener('submit', olay => {
+  olay.preventDefault();
+  const resimDk = Number($('a-resimDk').value);
+  if (!Number.isInteger(resimDk) || resimDk < 1 || resimDk > 1440) return durum('Süre 1 ile 1440 dakika arasında olmalı.', true);
+  const ayar = { resimDk };
+  for (const ad of Object.keys(SELAMLAR)) ayar[ad] = $('a-' + ad).value;
+  for (const ad of ANAHTARLAR) ayar[ad] = $('a-' + ad).checked;
+  ayarKaydet(ayar);
+});
+$('varsayilan').addEventListener('click', () => ayarKaydet(VARSAYILAN));
+
+/* Şehir */
+let aramaSuresi = 0;
+let aramaNo = 0;
+
+function sehirYaz(ad) {
+  $('sehir-simdi').textContent = ad ? 'Seçili şehir: ' + ad : 'Şehir seçilmedi.';
+}
+
+async function sehirSec(s) {
+  try {
+    sehirYaz((await api('PUT', '/api/sehir', JSON.stringify(s))).ad);
+    $('sehir-ara').value = '';
+    $('sehirler').replaceChildren();
+    durum("TV'ye kaydedildi");
+  } catch (e) {
+    durum(e.message, true);
+  }
+}
+
+$('sehir-ara').addEventListener('input', () => {
+  clearTimeout(aramaSuresi);
+  const no = ++aramaNo;
+  const q = $('sehir-ara').value.trim();
+  if (q.length < 2) return $('sehirler').replaceChildren();
+  aramaSuresi = setTimeout(async () => {
+    try {
+      const sonuc = await api('GET', '/api/sehir-ara?q=' + encodeURIComponent(q));
+      if (no !== aramaNo) return; // daha yeni bir arama var
+      durum('');
+      $('sehirler').replaceChildren(...(sonuc.length
+        ? sonuc.map(s => dugme(s.ad + (s.ayrinti ? ' · ' + s.ayrinti : ''), () => sehirSec(s)))
+        : [ogesi('span', 'Bulunamadı')]));
+    } catch (e) {
+      if (no === aramaNo) durum(e.message, true);
+    }
+  }, 500);
+});
+
+/* Uygulamalar */
+const resimler = new Map(); // paket -> blob adresi sözü
+let resimSirasi = Promise.resolve();
+
+/* <img> başlık gönderemez; resimler fetch ile, TV'nin bağlantı sınırı yüzünden tek tek alınır. */
+function resimAl(paket) {
+  if (!resimler.has(paket)) {
+    const soz = resimSirasi.then(async () => {
+      const yanit = await fetch('/api/ikon?p=' + encodeURIComponent(paket), { headers: { 'X-Anahtar': anahtar }, signal: AbortSignal.timeout?.(8000) });
+      if (!yanit.ok) throw new Error('resim yok');
+      return URL.createObjectURL(await yanit.blob());
+    });
+    resimSirasi = soz.catch(() => { resimler.delete(paket); });
+    resimler.set(paket, soz);
+  }
+  return resimler.get(paket);
+}
+
+async function uygulamaKaydet(degisen) {
+  if (mesgul) return;
+  mesgul = true;
+  durum('Kaydediliyor…');
+  try {
+    uygulamaCiz(await api('PUT', '/api/uygulamalar', JSON.stringify(degisen)));
+    durum("TV'ye kaydedildi");
+  } catch (e) {
+    durum(e.message, true);
+  } finally {
+    mesgul = false;
+  }
+}
+
+function uygulamaSatiri(u, dugmeler) {
+  const li = ogesi('li', undefined, 'uygulama');
+  const img = ogesi('img');
+  img.alt = '';
+  resimAl(u.paket).then(adres => { img.src = adres; }, () => {});
+  const ad = ogesi('strong', (u.kilitli ? '🔒 ' : '') + u.ad);
+  if (u.kilitli) ad.append(ogesi('span', 'Kilitli', 'etiket'));
+  if (u.gizli) ad.append(ogesi('span', 'Gizli', 'etiket'));
+  li.append(img, ad, ...dugmeler);
+  return li;
+}
+
+function uygulamaCiz({ uygulamalar, favoriler }) {
+  const paketle = new Map(uygulamalar.map(u => [u.paket, u]));
+  const gizli = uygulamalar.filter(u => u.gizli).map(u => u.paket);
+  const tasi = (i, yon) => {
+    const yeni = favoriler.slice();
+    [yeni[i], yeni[i + yon]] = [yeni[i + yon], yeni[i]];
+    uygulamaKaydet({ favoriler: yeni });
+  };
+  const cikar = p => uygulamaKaydet({ favoriler: favoriler.filter(x => x !== p) });
+
+  $('favoriler').replaceChildren(...favoriler.map((p, i) => {
+    const yukari = dugme('↑', () => tasi(i, -1));
+    yukari.setAttribute('aria-label', 'Yukarı taşı');
+    yukari.disabled = i === 0;
+    const asagi = dugme('↓', () => tasi(i, 1));
+    asagi.setAttribute('aria-label', 'Aşağı taşı');
+    asagi.disabled = i === favoriler.length - 1;
+    return uygulamaSatiri(paketle.get(p), [yukari, asagi, dugme('Çıkar', () => cikar(p))]);
+  }));
+
+  $('tumu').replaceChildren(...uygulamalar.map(u => {
+    const favori = favoriler.includes(u.paket)
+      ? dugme('Favorilerden çıkar', () => cikar(u.paket))
+      : dugme('Favorilere ekle', () => uygulamaKaydet({ favoriler: favoriler.concat(u.paket) }));
+    const gizle = dugme(u.gizli ? 'Göster' : 'Gizle', () => uygulamaKaydet(
+      { gizli: u.gizli ? gizli.filter(x => x !== u.paket) : gizli.concat(u.paket) }));
+    gizle.disabled = u.kilitli;
+    return uygulamaSatiri(u, [favori, gizle]);
+  }));
 }
 
 $('yeniden').addEventListener('click', yukle);

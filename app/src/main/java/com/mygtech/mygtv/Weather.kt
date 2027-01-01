@@ -68,12 +68,15 @@ class WeatherSource(context: Context) {
     }
 
     fun search(name: String, done: (List<City>) -> Unit) = worker.execute {
-        done(runCatching {
-            val list = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=8&language=tr&name=" + URLEncoder.encode(name, "UTF-8"))).optJSONArray("results")
-            (0 until (list?.length() ?: 0)).map { list!!.getJSONObject(it) }.map {
-                City(it.getString("name"), listOf(it.optString("admin1"), it.optString("country")).filter(String::isNotEmpty).joinToString(", "), it.getDouble("latitude"), it.getDouble("longitude"))
-            }
-        }.getOrDefault(emptyList()))
+        done(runCatching { ara(name) }.getOrDefault(emptyList()))
+    }
+
+    /** Çağıran iş parçacığını bekletir; ağ hatasında istisna atar. */
+    fun ara(name: String): List<City> {
+        val list = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=8&language=tr&name=" + URLEncoder.encode(name, "UTF-8"))).optJSONArray("results")
+        return (0 until (list?.length() ?: 0)).map { list!!.getJSONObject(it) }.map {
+            City(it.getString("name"), listOf(it.optString("admin1"), it.optString("country")).filter(String::isNotEmpty).joinToString(", "), it.getDouble("latitude"), it.getDouble("longitude"))
+        }
     }
 
     fun close() = worker.shutdown()

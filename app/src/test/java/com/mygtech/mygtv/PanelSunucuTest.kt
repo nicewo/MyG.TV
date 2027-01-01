@@ -33,6 +33,46 @@ class PanelSunucuTest {
 
     private fun kod(yanit: String) = yanit.substringAfter(' ').take(3).toInt()
 
+    /** "a" kurulu, "k" kurulu, kilitli ve gizli; "eski" kaldırılmış. */
+    private fun uygulamaSunucusu(test: (gonder: (String, String) -> String, favoriler: () -> List<String>, gizli: () -> Set<String>) -> Unit) {
+        var favoriler = listOf("eski", "a")
+        var gizli = setOf("k")
+        val kaynak = UygulamaKaynagi(
+            oku = { UygulamaDurumu(listOf(Uygulama("a", "A"), Uygulama("k", "K")), favoriler, gizli, setOf("k")) },
+            yaz = { f, g -> favoriler = f; gizli = g },
+            ikon = { null },
+        )
+        val yollar = panelYollari({ ByteArray(0) }, { gunler }, { true }, { ayar }, {}, uygulamalar = kaynak)
+        PanelSunucu(adres, yollar, portlar = 0..0).use { s ->
+            test(
+                { yontem, govde ->
+                    istek(yontem, "/api/uygulamalar", govde, anahtar = s.anahtar, host = "127.0.0.1:${s.port}", port = s.port)
+                },
+                { favoriler }, { gizli },
+            )
+        }
+    }
+
+    @Test fun kuruluOlmayanPaketYazilmaz() = uygulamaSunucusu { gonder, favoriler, gizli ->
+        assertFalse(gonder("GET", "").contains("eski"))
+        assertEquals(200, kod(gonder("PUT", """{"favoriler":["yok","k","a"],"gizli":["yok","a"]}""")))
+        assertEquals(listOf("k", "a"), favoriler())
+        assertEquals(setOf("a", "k"), gizli())
+    }
+
+    @Test fun yinelenenFavoriReddedilir() = uygulamaSunucusu { gonder, favoriler, _ ->
+        assertEquals(400, kod(gonder("PUT", """{"favoriler":["a","a"]}""")))
+        assertEquals(listOf("eski", "a"), favoriler())
+    }
+
+    @Test fun kilitliUygulamaKorunur() = uygulamaSunucusu { gonder, _, gizli ->
+        assertEquals(200, kod(gonder("PUT", """{"gizli":[],"kilitli":[]}""")))
+        assertEquals(setOf("k"), gizli())
+        val yanit = gonder("GET", "")
+        assertTrue(yanit.contains("\"kilitli\":true"))
+        assertFalse(yanit.contains("pin"))
+    }
+
     @Test fun oneriOnaylaninciGorunur() {
         val yanit = istek("GET", "/api/oneri?yil=2029")
         assertEquals(200, kod(yanit))

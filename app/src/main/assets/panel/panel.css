@@ -40,6 +40,11 @@ input[type=checkbox].anahtar { width: 52px; height: 30px; }
 .anahtar:checked::after { left: 25px; }
 #oneriler li { border-top: 1px solid var(--cizgi); padding-top: 8px; margin-top: 8px; }
 
+#ekran h2 { margin-top: 8px; }
+.uygulama { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--cizgi); padding: 8px 0; }
+.uygulama img { width: 96px; height: 54px; border-radius: 6px; background: var(--zemin); }
+.uygulama strong { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+
 @media (min-width: 800px) {
   main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; }
   #liste { grid-column: 1; grid-row: 1 / span 2; }
