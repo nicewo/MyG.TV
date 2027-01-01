@@ -110,6 +110,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Din.yukle(Gunler.oku(filesDir))
         HttpResponseCache.install(File(cacheDir, "http"), 20L * 1024 * 1024)
         window.setBackgroundDrawable(null) // Gökyüzü tüm ekranı boyuyor; çift çizim olmasın.
         setContentView(buildScreen())

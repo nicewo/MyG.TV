@@ -26,6 +26,7 @@ class Saver : DreamService() {
         isInteractive = false // herhangi bir tuş kapatır
         isFullscreen = true
         isScreenBright = true
+        Din.yukle(Gunler.oku(filesDir))
         stage = Stage(this).also { setContentView(it) }
     }
     override fun onDreamingStarted() { super.onDreamingStarted(); stage?.start(0) }

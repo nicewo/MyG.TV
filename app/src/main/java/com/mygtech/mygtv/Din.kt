@@ -9,33 +9,64 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 
-private const val KANDIL = 0; private const val BAYRAM = 1; private const val AREFE = 2; private const val ANMA = 3
-
 /**
- * Dini günler ve iftar vakti. Tarihler Diyanet takviminden alınmıştır, hesapla bulunmaz;
+ * Özel günler ve iftar vakti. Hazır listedeki dini tarihler Diyanet takviminden alınmıştır, hesapla bulunmaz;
  * liste 2028 sonuna kadardır, yeni yıl geldikçe uzatılır. Kandillerde tarih, gecesi yaşanan gündür.
+ * Kullanıcının kayıtları [yukle] ile hazır listeye eklenir (bkz. [Gunler]).
  */
 object Din {
     val zone: ZoneId = ZoneId.of("Europe/Istanbul")
-    private class Ozel(val name: String, val kind: Int, val from: LocalDate, val days: Int, val greet: String, val mahya: String?)
+    private class Olay(val gun: OzelGun, val from: LocalDate) {
+        fun covers(d: LocalDate) = !d.isBefore(from) && d.isBefore(from.plusDays(gun.sure.toLong()))
+    }
     class Ramazan(val first: LocalDate, val days: Int) { fun day(d: LocalDate) = (ChronoUnit.DAYS.between(first, d) + 1).toInt().takeIf { it in 1..days } }
 
     private fun d(y: Int, m: Int, g: Int) = LocalDate.of(y, m, g)
-    private fun kandil(name: String, at: LocalDate) = Ozel("$name Kandili", KANDIL, at, 1, "$name Kandiliniz mübarek olsun", "HAYIRLI KANDİLLER")
-    private fun kadir(at: LocalDate) = Ozel("Kadir Gecesi", KANDIL, at, 1, "Kadir Geceniz mübarek olsun", "KADİR GECESİ")
-    private fun bayram(name: String, at: LocalDate, days: Int) = listOf(
-        Ozel("Arefe", AREFE, at.minusDays(1), 1, "Hayırlı arefeler, yarın bayram", null),
-        Ozel("$name Bayramı", BAYRAM, at, days, "$name Bayramınız mübarek olsun", "İYİ BAYRAMLAR"))
+    // id ay bazlıdır: tarih bir gün düzeltilse de kullanıcının değişikliği aynı kayda bağlı kalır
+    private fun gun(slug: String, ad: String, tur: Tur, at: LocalDate, sure: Int, yazi: String, mahya: String?, fisek: Boolean = false) =
+        OzelGun("$slug-${at.year}-%02d".format(at.monthValue), ad, tur, at.monthValue, at.dayOfMonth, at.year, sure, yazi, mahya, fisek)
+    private fun kandil(slug: String, name: String, at: LocalDate) = gun(slug, "$name Kandili", Tur.KANDIL, at, 1, "$name Kandiliniz mübarek olsun", "HAYIRLI KANDİLLER")
+    private fun kadir(at: LocalDate) = gun("kadir", "Kadir Gecesi", Tur.KANDIL, at, 1, "Kadir Geceniz mübarek olsun", "KADİR GECESİ")
+    private fun hicri(at: LocalDate) = gun("hicri-yilbasi", "Hicri Yılbaşı", Tur.ANMA, at, 1, "Hicri yeni yılınız mübarek olsun", null)
+    private fun asure(at: LocalDate) = gun("asure", "Aşure Günü", Tur.ANMA, at, 1, "Aşure Gününüz mübarek olsun", null)
+    private fun oruc(at: LocalDate, days: Int) = gun("ramazan", "Ramazan", Tur.RAMAZAN, at, days, "Hayırlı Ramazanlar", null)
+    private fun bayram(slug: String, name: String, at: LocalDate, days: Int) = listOf(
+        gun("$slug-arefe", "Arefe", Tur.AREFE, at.minusDays(1), 1, "Hayırlı arefeler, yarın bayram", null),
+        gun(slug, "$name Bayramı", Tur.BAYRAM, at, days, "$name Bayramınız mübarek olsun", "İYİ BAYRAMLAR", true))
+    private fun milli(id: String, ad: String, m: Int, g: Int, yazi: String) = OzelGun(id, ad, Tur.MILLI, m, g, null, 1, yazi, null, true)
 
-    val ramazan = listOf(Ramazan(d(2027, 2, 8), 29), Ramazan(d(2028, 1, 28), 29))
-    private val list = (listOf(
-        kandil("Miraç", d(2027, 1, 4)), kandil("Berat", d(2027, 1, 22)), kadir(d(2027, 3, 5)),
-        Ozel("Hicri Yılbaşı", ANMA, d(2027, 6, 6), 1, "Hicri yeni yılınız mübarek olsun", null), Ozel("Aşure Günü", ANMA, d(2027, 6, 15), 1, "Aşure Gününüz mübarek olsun", null),
-        kandil("Mevlid", d(2027, 8, 13)), kandil("Regaib", d(2027, 12, 2)), kandil("Miraç", d(2027, 12, 24)),
-        kandil("Berat", d(2028, 1, 11)), kadir(d(2028, 2, 22)),
-        Ozel("Hicri Yılbaşı", ANMA, d(2028, 5, 25), 1, "Hicri yeni yılınız mübarek olsun", null), Ozel("Aşure Günü", ANMA, d(2028, 6, 3), 1, "Aşure Gününüz mübarek olsun", null),
-        kandil("Mevlid", d(2028, 8, 2)), kandil("Regaib", d(2028, 11, 23)), kandil("Miraç", d(2028, 12, 13)),
-    ) + bayram("Ramazan", d(2027, 3, 9), 3) + bayram("Kurban", d(2027, 5, 16), 4) + bayram("Ramazan", d(2028, 2, 26), 3) + bayram("Kurban", d(2028, 5, 5), 4)).sortedBy { it.from }
+    /** Uygulamayla gelen liste; güncellemede yenilenir. */
+    val hazir: List<OzelGun> = listOf(
+        oruc(d(2027, 2, 8), 29), oruc(d(2028, 1, 28), 29),
+        kandil("mirac", "Miraç", d(2027, 1, 4)), kandil("berat", "Berat", d(2027, 1, 22)), kadir(d(2027, 3, 5)),
+        hicri(d(2027, 6, 6)), asure(d(2027, 6, 15)),
+        kandil("mevlid", "Mevlid", d(2027, 8, 13)), kandil("regaib", "Regaib", d(2027, 12, 2)), kandil("mirac", "Miraç", d(2027, 12, 24)),
+        kandil("berat", "Berat", d(2028, 1, 11)), kadir(d(2028, 2, 22)),
+        hicri(d(2028, 5, 25)), asure(d(2028, 6, 3)),
+        kandil("mevlid", "Mevlid", d(2028, 8, 2)), kandil("regaib", "Regaib", d(2028, 11, 23)), kandil("mirac", "Miraç", d(2028, 12, 13)),
+    ) + bayram("ramazan-bayrami", "Ramazan", d(2027, 3, 9), 3) + bayram("kurban-bayrami", "Kurban", d(2027, 5, 16), 4) +
+        bayram("ramazan-bayrami", "Ramazan", d(2028, 2, 26), 3) + bayram("kurban-bayrami", "Kurban", d(2028, 5, 5), 4) + listOf(
+        milli("yilbasi-gecesi", "Yılbaşı Gecesi", 12, 31, "Mutlu yıllar"), milli("yilbasi", "Yılbaşı", 1, 1, "Mutlu yıllar"),
+        milli("23-nisan", "23 Nisan", 4, 23, "23 Nisan kutlu olsun"), milli("1-mayis", "1 Mayıs", 5, 1, "1 Mayıs kutlu olsun"),
+        milli("19-mayis", "19 Mayıs", 5, 19, "19 Mayıs kutlu olsun"), milli("30-agustos", "30 Ağustos", 8, 30, "30 Ağustos kutlu olsun"),
+        milli("29-ekim", "Cumhuriyet Bayramı", 10, 29, "Cumhuriyet Bayramı kutlu olsun"))
+
+    @Volatile private var gunler = goster(hazir)
+    @Volatile var ramazan = ramazanlar(gunler); private set
+
+    private fun goster(list: List<OzelGun>) = list.filter { it.acik && !it.tahmini }
+    private fun ramazanlar(list: List<OzelGun>) =
+        list.filter { it.tur == Tur.RAMAZAN }.flatMap { g -> g.tarihler(IntRange.EMPTY).map { Ramazan(it, g.sure) } }.sortedBy { it.first }
+
+    /** Hazır listeye [kullanici] kayıtlarını ekleyip yürürlüğe koyar; boş liste hazır listeye döndürür. */
+    fun yukle(kullanici: List<OzelGun>) {
+        val list = goster(Gunler.birlesik(hazir, kullanici))
+        gunler = list; ramazan = ramazanlar(list)
+    }
+
+    /** [today] çevresindeki günler, başlangıç sırasıyla (Ramazan ayrı işlenir). */
+    private fun olaylar(today: LocalDate) = gunler.filter { it.tur != Tur.RAMAZAN }
+        .flatMap { g -> g.tarihler(today.year - 1..today.year + 1).map { Olay(g, it) } }.sortedBy { it.from }
 
     /** [text] karşılama yazısı, [mahya] ışıklı yazı, [fireworks] bayram akşamı havai fişeği, [iftar] bugünün iftar anı. */
     class Gun(val text: String?, val mahya: String?, val fireworks: Boolean, val iftar: Long)
@@ -82,7 +113,8 @@ object Din {
 
     fun at(now: Long, city: City?): Gun {
         val today = date(now); val hour = Instant.ofEpochMilli(now).atZone(zone).hour
-        val special = list.filter { !today.isBefore(it.from) && today.isBefore(it.from.plusDays(it.days.toLong())) }
+        val all = olaylar(today)
+        val special = all.filter { it.covers(today) }.sortedBy { it.gun.tur == Tur.MILLI } // milli yazılar sonda
         val here = inTurkey(city)
         val texts = ArrayList<String>(); var mahya: String? = null; var iftar = 0L
         val evening = if (hour < 6) today.minusDays(1) else today // gece yarısından sonra da aynı gecedir
@@ -97,30 +129,30 @@ object Din {
             val night = r.day(evening) ?: if (evening == r.first.minusDays(1)) 0 else null
             if (night != null && night < r.days) mahya = when { night <= 5 -> "HOŞ GELDİN RAMAZAN"; night >= r.days - 4 -> "ELVEDA RAMAZAN"; night % 3 == 0 -> "ON BİR AYIN SULTANI"; night % 3 == 1 -> "ORUÇ TUT SIHHAT BUL"; else -> "HAYIRLI RAMAZANLAR" }
         }
-        list.firstOrNull { it.mahya != null && !evening.isBefore(it.from) && evening.isBefore(it.from.plusDays(it.days.toLong())) }?.let { mahya = it.mahya }
-        special.forEach { texts += it.greet }
-        national(today)?.let { texts += it }
+        all.firstOrNull { it.gun.mahya != null && it.covers(evening) }?.let { mahya = it.gun.mahya }
+        special.forEach { if (it.gun.yazi.isNotBlank()) texts += it.gun.yazi }
         // Birden çok mesaj varsa dakikada bir sırayla görünür
-        val text = if (texts.isEmpty()) soon(today) else texts[((now / 60_000) % texts.size).toInt()]
-        return Gun(text, mahya, special.any { it.kind == BAYRAM } || national(today) != null, iftar)
+        val text = if (texts.isEmpty()) soon(today, all) else texts[((now / 60_000) % texts.size).toInt()]
+        return Gun(text, mahya, special.any { it.gun.fisek }, iftar)
     }
 
-    private fun soon(today: LocalDate): String? {
+    private fun soon(today: LocalDate, all: List<Olay>): String? {
         for (r in ramazan) { val n = ChronoUnit.DAYS.between(today, r.first); if (n in 1..10) return if (n == 1L) "Yarın Ramazan başlıyor" else "Ramazan'a $n gün" }
-        for (o in list) { val n = ChronoUnit.DAYS.between(today, o.from); if (n == 1L && o.kind != AREFE) return "Yarın ${o.name}"; if (o.kind == BAYRAM && n in 2..7) return "${o.name}na $n gün" }
+        for (o in all) {
+            val n = ChronoUnit.DAYS.between(today, o.from); val g = o.gun
+            if (n == 1L && g.tur != Tur.AREFE && g.tur != Tur.MILLI) return "Yarın ${g.ad}"
+            if (g.tur == Tur.BAYRAM && n in 2..7) return if (g.ad.endsWith("Bayramı")) "${g.ad}na $n gün" else "${g.ad}: $n gün"
+        }
         return null
     }
 
     /** Hava panelindeki satır: sıradaki üç dini gün. */
     fun next(now: Long): String {
         val today = date(now); val f = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("tr-TR"))
-        val all = list.filter { it.kind != AREFE }.map { it.from to it.name } + ramazan.map { it.first to "Ramazan başlangıcı" }
+        val dini = setOf(Tur.KANDIL, Tur.BAYRAM, Tur.ANMA)
+        val all = olaylar(today).filter { it.gun.tur in dini }.map { it.from to it.gun.ad } + ramazan.map { it.first to "Ramazan başlangıcı" }
         return all.filter { !it.first.isBefore(today) }.sortedBy { it.first }.take(3).joinToString("   ·   ") { (at, name) -> val n = ChronoUnit.DAYS.between(today, at); "$name ${at.format(f)}" + if (n == 0L) " (bugün)" else if (n < 60) " ($n gün)" else "" }
     }
-
-    private fun national(d: LocalDate) = when (d.monthValue * 100 + d.dayOfMonth) {
-        1231, 101 -> "Mutlu yıllar"; 423 -> "23 Nisan kutlu olsun"; 501 -> "1 Mayıs kutlu olsun"; 519 -> "19 Mayıs kutlu olsun"
-        830 -> "30 Ağustos kutlu olsun"; 1029 -> "Cumhuriyet Bayramı kutlu olsun"; else -> null }
 }
 
 /** Mahya yazısının noktaları: 5x7 harfler, x sütun, y satır. Türkçe işaretler ayrıca eklenir. */
