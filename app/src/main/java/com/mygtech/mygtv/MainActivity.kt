@@ -569,6 +569,9 @@ class MainActivity : Activity() {
             }
         }
 
+        actions += "Yedekle" to { showBackup(this, store, weather) }
+        actions += "Geri yükle" to { askRestore(this, store, weather) { render(); refreshSky() } }
+
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(app.label)
             .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
