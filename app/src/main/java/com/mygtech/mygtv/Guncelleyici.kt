@@ -22,7 +22,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val SON_SURUM = "https://api.github.com/repos/nicewo/MyG.TV/releases/latest"
 private const val APK_ADI = "myg-tv.apk"
-private const val DENETIM_ARASI = 6 * 60 * 60 * 1000L
+private const val DENETIM_ARASI = 30 * 60 * 1000L
+private const val ERTELEME = 6 * 60 * 60 * 1000L
+private const val HATA_ARASI = 5 * 60 * 1000L
+
+/** Saat geriye alınmışsa süre dolmuş sayılır. */
+private fun sureDoldu(simdi: Long, once: Long, sure: Long) = simdi < once || simdi - once >= sure
+
+/** [son]: son denetim; [hata]: son başarısız deneme. */
+fun denetlenmeli(simdi: Long, son: Long, hata: Long = 0) = sureDoldu(simdi, son, DENETIM_ARASI) && sureDoldu(simdi, hata, HATA_ARASI)
+
+/** "Sonra" yalnız o sürümü erteler; daha yeni sürüm hemen sorulur. */
+fun sorulmali(simdi: Long, erteleme: Long, ertelenen: Int, uzak: Int) = uzak != ertelenen || sureDoldu(simdi, erteleme, ERTELEME)
 
 /** "build-42" -> 42; başka her etiket null. */
 fun surumCoz(etiket: String): Int? = Regex("build-(\\d+)").matchEntire(etiket)?.groupValues?.get(1)?.toIntOrNull()
@@ -38,26 +49,32 @@ fun adresUygun(adres: String): Boolean {
         (host == "github.com" || host == "api.github.com" || host.endsWith(".githubusercontent.com"))
 }
 
-/** GitHub Release'ten güncelleme: açılışta 6 saatte bir bakar, onayla indirir, özeti (sha256) doğrular, kurar. */
+/** GitHub Release'ten güncelleme: yarım saatte bir bakar, onayla indirir, özeti (sha256) doğrular, kurar. */
 object Guncelleyici {
     private val mesgul = AtomicBoolean(false)
     private var acik = false
+    @Volatile private var hata = 0L
     private class Surum(val no: Int, val adres: String, val boyut: Long, val ozet: String?)
 
     fun kurulu(c: Context) = c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode.toInt()
 
-    fun denetle(a: Activity, elle: Boolean = false) {
+    /** [bos]: ekranda soru çıkabilir mi (koruyucu, menü, pencere yok); elle denetlemede bakılmaz. */
+    fun denetle(a: Activity, elle: Boolean = false, bos: () -> Boolean = { a.hasWindowFocus() }) {
         val kurulu = kurulu(a)
         if (kurulu < 100) { if (elle) mesaj(a, "Yerel derleme: güncelleme denetlenmez"); return }
         val ayar = a.getSharedPreferences("guncelleme", 0); val simdi = System.currentTimeMillis(); val son = ayar.getLong("son", 0)
-        if (!elle && simdi >= son && simdi - son < DENETIM_ARASI) return
+        if (acik || !elle && !denetlenmeli(simdi, son, hata)) return
         if (!mesgul.compareAndSet(false, true)) return
         Thread {
             try {
                 val s = sonSurum()
-                if (s != null && guncellemeVarMi(s.no, kurulu)) a.runOnUiThread { sor(a, s) }
+                if (s != null && guncellemeVarMi(s.no, kurulu)) a.runOnUiThread {
+                    if (!elle && !sorulmali(simdi, ayar.getLong("erteleme", 0), ayar.getInt("ertelenen", 0), s.no)) ayar.edit().putLong("son", simdi).apply()
+                    else if (elle || bos()) sor(a, s)
+                    else hata = simdi // Şu an sorulamıyor: 5 dakika sonra yeniden
+                }
                 else { ayar.edit().putLong("son", simdi).apply(); if (elle) mesaj(a, "Uygulama güncel (1.0.$kurulu)") }
-            } catch (e: Exception) { if (elle) mesaj(a, "Denetlenemedi: ${e.message}") }
+            } catch (e: Exception) { hata = simdi; if (elle) mesaj(a, "Denetlenemedi: ${e.message}") }
             finally { mesgul.set(false) }
         }.start()
     }
@@ -66,10 +83,17 @@ object Guncelleyici {
         if (acik || a.isFinishing || a.isDestroyed) return
         acik = true
         AlertDialog.Builder(a).setTitle("Yeni sürüm: 1.0.${s.no}").setMessage("İndirilip kurulsun mu? Uygulama kapanıp güncellenir.")
-            .setPositiveButton("Güncelle") { _, _ -> guncelle(a, s) }
-            // "Sonra" ya da geri: 6 saat sonra yeniden sorar; cevaplanmadan kapanırsa ilk açılışta
+            .setPositiveButton("Güncelle") { _, _ ->
+                // Kurulum onayı reddedilirse dakikada bir yeniden sormasın
+                a.getSharedPreferences("guncelleme", 0).edit().putLong("son", System.currentTimeMillis()).apply()
+                guncelle(a, s)
+            }
+            // "Sonra" ya da geri: bu sürümü 6 saat sonra yeniden sorar; cevaplanmadan kapanırsa ilk açılışta
             .setNegativeButton("Sonra") { d, _ -> d.cancel() }
-            .setOnCancelListener { a.getSharedPreferences("guncelleme", 0).edit().putLong("son", System.currentTimeMillis()).apply() }
+            .setOnCancelListener {
+                val simdi = System.currentTimeMillis()
+                a.getSharedPreferences("guncelleme", 0).edit().putLong("son", simdi).putLong("erteleme", simdi).putInt("ertelenen", s.no).apply()
+            }
             .setOnDismissListener { acik = false }.show()
     }
 

@@ -62,7 +62,11 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private var demoLeft = 0
     private val minute = object : Runnable {
-        override fun run() { if (demoLeft == 0) refreshSky(); ui.postDelayed(this, 60_000) }
+        override fun run() {
+            if (demoLeft == 0) refreshSky()
+            Guncelleyici.denetle(this@MainActivity) { stage == null && hasWindowFocus() }
+            ui.postDelayed(this, 60_000)
+        }
     }
     private lateinit var heroTitle: TextView
     private lateinit var heroArt: ImageView
@@ -127,7 +131,6 @@ class MainActivity : Activity() {
         reloadFeed()
         sky.run(true)
         ui.removeCallbacks(minute); minute.run()
-        Guncelleyici.denetle(this)
     }
 
     /** Üstte başka uygulama varken gökyüzü durur, işlemci boşa çalışmaz. */
@@ -322,6 +325,7 @@ class MainActivity : Activity() {
             openMenu(it, listOf(
                 MenuSatiri("Tüm ayarlar") { open(Intent(Settings.ACTION_SETTINGS)) },
                 MenuSatiri("Ağ ve Wi-Fi") { open(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+                MenuSatiri("Güncelleme denetle · 1.0.${Guncelleyici.kurulu(this)}") { Guncelleyici.denetle(this, true) },
             ))
         }
 
