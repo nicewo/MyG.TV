@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -13,6 +14,7 @@ import java.time.LocalDateTime
 
 class GunlerTest {
     private val dir: File = Files.createTempDirectory("gunler").toFile()
+    @Before fun sifirla() = Din.yukle(emptyList())
     @After fun temizle() { Din.yukle(emptyList()); dir.deleteRecursively() }
 
     private fun at(s: String) = Din.at(LocalDateTime.parse(s).atZone(Din.zone).toInstant().toEpochMilli(), null)
@@ -30,7 +32,8 @@ class GunlerTest {
             "2028-11-23" to "Regaib Kandiliniz mübarek olsun", "2028-12-13" to "Miraç Kandiliniz mübarek olsun",
             "2027-12-31" to "Mutlu yıllar", "2029-01-01" to "Mutlu yıllar", "2029-04-23" to "23 Nisan kutlu olsun", "2029-05-01" to "1 Mayıs kutlu olsun",
             "2029-05-19" to "19 Mayıs kutlu olsun", "2029-08-30" to "30 Ağustos kutlu olsun", "2029-10-29" to "Cumhuriyet Bayramı kutlu olsun")
-        beklenen.forEach { (gun, yazi) -> assertEquals(gun, yazi, at("${gun}T12:00:00").text) }
+        // Ramazan günlerinde yazılar dakikada bir sırayla döner; tek dakikada özel günün yazısı görünür
+        beklenen.forEach { (gun, yazi) -> assertEquals(gun, yazi, at("${gun}T12:01:00").text) }
         assertEquals(listOf(LocalDate.of(2027, 2, 8), LocalDate.of(2028, 1, 28)), Din.ramazan.map { it.first })
         assertTrue(Din.hazir.all(Gunler::gecerli))
         assertEquals(Din.hazir.size, Din.hazir.map { it.id }.toSet().size)

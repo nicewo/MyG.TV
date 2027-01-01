@@ -1,11 +1,14 @@
 package com.mygtech.mygtv
 
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 class DinTest {
+    @Before @After fun sifirla() = Din.yukle(emptyList())
     private val kutahya = City("Kütahya", "", 39.42, 29.98)
     private fun ms(s: String) = LocalDateTime.parse(s).atZone(Din.zone).toInstant().toEpochMilli()
     private fun at(s: String) = Din.at(ms(s), kutahya)

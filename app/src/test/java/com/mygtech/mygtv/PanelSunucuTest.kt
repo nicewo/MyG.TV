@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.net.InetAddress
 import java.net.Socket
@@ -19,6 +20,7 @@ class PanelSunucuTest {
     @Volatile private var yenilenenKod: String? = null
     private val sunucu = PanelSunucu(adres, yollar, portlar = 0..0, kodDegisti = { yenilenenKod = it })
 
+    @Before @After fun sifirla() = Din.yukle(emptyList())
     @After fun kapat() = sunucu.close()
 
     private fun istek(
