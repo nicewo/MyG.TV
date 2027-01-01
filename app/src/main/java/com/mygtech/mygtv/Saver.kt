@@ -79,7 +79,7 @@ class Stage(context: Context) : FrameLayout(context) {
     private fun showNow() {
         val now = Date(); val w = weather.now; val city = weather.city?.name
         big.text = hm.format(now); small.text = date.format(now)
-        note.text = listOfNotNull(celebration(), city, w?.let { "${it.temp}°  ${weatherName(it.code, it.day)}" }).joinToString("   ·   ")
+        note.text = listOfNotNull(Din.at(now.time, weather.city).text, city, w?.let { "${it.temp}°  ${weatherName(it.code, it.day)}" }).joinToString("   ·   ")
         // Aynı yerde duran yazı panelde iz bırakmasın
         words.translationX = (0..sky.dp(22)).random().toFloat(); words.translationY = (0..sky.dp(12)).random().toFloat()
         sky.show(liveSky(weather))

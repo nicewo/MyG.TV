@@ -143,7 +143,7 @@ class MainActivity : Activity() {
         val city = weather.city; val w = weather.now
         sky.show(liveSky(weather))
         chip.show(w, city?.name)
-        heroGreet.text = celebration() ?: when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..10 -> "Günaydın"; in 11..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler" }
+        heroGreet.text = Din.at(System.currentTimeMillis(), city).text ?: when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..10 -> "Günaydın"; in 11..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler" }
     }
 
     private fun weatherClicked() {
@@ -184,13 +184,14 @@ class MainActivity : Activity() {
             Triple("Dolunay", doubleArrayOf(-35.0, 90.0), intArrayOf(0, 5)), Triple("Karlı gece", doubleArrayOf(-30.0, 90.0), intArrayOf(71, 70)),
             Triple("İlkbahar", doubleArrayOf(34.0, 30.0), intArrayOf(1, 22)), Triple("Yaz akşamı", doubleArrayOf(-20.0, 90.0), intArrayOf(0, 5)),
             Triple("Sonbahar", doubleArrayOf(16.0, 52.0), intArrayOf(2, 35)), Triple("Kış", doubleArrayOf(24.0, 24.0), intArrayOf(75, 80)),
-            Triple("Kutlama gecesi", doubleArrayOf(-40.0, 90.0), intArrayOf(0, 5)))
+            Triple("Kutlama gecesi", doubleArrayOf(-40.0, 90.0), intArrayOf(0, 5)), Triple("Ramazan", doubleArrayOf(-5.0, 75.0), intArrayOf(1, 15)), Triple("Kandil gecesi", doubleArrayOf(-30.0, 90.0), intArrayOf(0, 5)))
         ui.removeCallbacksAndMessages("demo")
         if (step >= scenes.size) { demoLeft = 0; shown?.let { shown = null; showHero(it) }; applySky(); return }
         demoLeft = scenes.size - step
         val (name, sun, air) = scenes[step]
-        sky.show(SkyState(Body(sun[0], sun[1]), Body(if (sun[0] < -10) 42.0 else -20.0, 25.0), 0.47, air[0], air[1], 14f, step == scenes.size - 1,
-            when (name) { "İlkbahar" -> SPRING; "Yaz akşamı", "Güneşli" -> SUMMER; "Sonbahar" -> AUTUMN; "Kış", "Karlı", "Karlı gece" -> WINTER; else -> seasonNow() }))
+        sky.show(SkyState(Body(sun[0], sun[1]), Body(if (sun[0] < -10) 42.0 else -20.0, 25.0), 0.47, air[0], air[1], 14f, name == "Kutlama gecesi",
+            when (name) { "İlkbahar" -> SPRING; "Yaz akşamı", "Güneşli" -> SUMMER; "Sonbahar" -> AUTUMN; "Kış", "Karlı", "Karlı gece" -> WINTER; else -> seasonNow() }, mahya = when (name) { "Ramazan" -> "HOŞ GELDİN RAMAZAN"; "Kandil gecesi" -> "HAYIRLI KANDİLLER"; else -> null },
+            iftar = if (name == "Ramazan") System.currentTimeMillis() + 2500 else 0))
         heroGreet.text = "Gökyüzü gösterisi"; heroTitle.text = name; heroInfo.text = "${step + 1} / ${scenes.size}"
         ui.postAtTime({ demo(step + 1) }, "demo", android.os.SystemClock.uptimeMillis() + 7000)
     }

@@ -102,6 +102,7 @@ fun showForecast(a: Activity, w: Weather, city: String, change: () -> Unit, demo
     val hours = row(18); w.hours.filter { it.time > now }.filterIndexed { i, _ -> i % 2 == 0 }.take(8).forEach { cells(hours, clock.format(Date(it.time)), it.code, it.day, "${it.temp}°") }
     box.addView(View(a).apply { setBackgroundColor(0x26FFFFFF) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = box.dp(14) })
     val days = row(14); w.days.forEachIndexed { i, d -> cells(days, if (i == 0) "Bugün" else dayName.format(Date(d.time)), d.code, true, "${d.max}°  ${d.min}°") }
+    val din = row(14); din.addView(a.label("Sıradaki:  ${Din.next(now)}", 12.5f, 0xFFFFD79A.toInt()))
     val dialog = Dialog(a, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
     val end = row(16)
     end.addView(Pill(a, "Şehri değiştir") { dialog.dismiss(); change() }); end.addView(Pill(a, "Gökyüzü gösterisi") { dialog.dismiss(); demo() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = box.dp(8) })

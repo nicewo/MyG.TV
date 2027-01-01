@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 import kotlin.math.*
 
 /** Gökyüzünün çizilecek anı. Gösteri modunda elle de kurulur. */
-class SkyState(val sun: Body, val moon: Body, val moonPhase: Double, val code: Int, val cover: Int, val wind: Float, val festive: Boolean = false, val season: Int = seasonNow())
+class SkyState(val sun: Body, val moon: Body, val moonPhase: Double, val code: Int, val cover: Int, val wind: Float, val festive: Boolean = false, val season: Int = seasonNow(), val mahya: String? = null, val iftar: Long = 0)
 
 fun mix(a: Int, b: Int, t: Float): Int {
     val k = t.coerceIn(0f, 1f)
@@ -123,7 +123,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
     /** Geçiş sürerken güneş ve ay sıçramaz, kayar. */
     private fun between(a: SkyState, b: SkyState, t: Float): SkyState {
         fun move(x: Body, y: Body) = if (abs(x.az - y.az) > 180) y else Body(x.alt + (y.alt - x.alt) * t, x.az + (y.az - x.az) * t)
-        return SkyState(move(a.sun, b.sun), move(a.moon, b.moon), b.moonPhase, b.code, b.cover, b.wind, b.festive, b.season)
+        return SkyState(move(a.sun, b.sun), move(a.moon, b.moon), b.moonPhase, b.code, b.cover, b.wind, b.festive, b.season, b.mahya, b.iftar)
     }
 
     // --- dakikada bir çizilen katmanlar ---
@@ -220,6 +220,8 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         layer({ it.land }, 0f, Land.TOP, 960f, Land.BOTTOM - Land.TOP)
         drawWater(canvas, time, day, s)
         drawFlag(canvas, time, day)
+        if (s.mahya != null) drawMahya(canvas, s.mahya, time, 1 - ramp(s.sun.alt, -6.0, -1.0))
+        drawCannon(canvas, System.currentTimeMillis() - s.iftar)
         val dry = !isRain(s.code) && !isSnow(s.code)
         if (s.season == WINTER || s.season == AUTUMN && day < 0.5f) drawSmoke(canvas, s, time, day)
         if (dry) when (s.season) { SPRING -> drawPetals(canvas, s, time, day); AUTUMN -> drawLeaves(canvas, s, time, day); SUMMER -> if (night > 0.5f) drawFireflies(canvas, time) }
@@ -258,6 +260,36 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
             if (i < 18) { points[m++] = Land.x(1111 + way * t * (12 + 38 * k)); points[m++] = Land.y(384 + 30 * (1 - k) + 96 * t * t) } // vazonun tepesi
             else { points[m++] = Land.x(1111 + way * (62 + t * (100 + 85 * k))); points[m++] = Land.y(604 - 62 * t * (1 - t) * 2 * k + 104 * t * t * t) } } // yan kavisler
         paint.color = fade(mix(0xFFBFE2FF.toInt(), Color.WHITE, day), 0.85f); paint.strokeWidth = 1.25f; c.drawPoints(points, 0, m, paint); paint.color = Color.BLACK
+    }
+
+    private var written = ""; private var bulbs = FloatArray(0)
+    private val from = PointF(Land.x(868f), Land.y(292f)); private val to = PointF(Land.x(1255f), Land.y(228f))
+    private fun rope(t: Float) = from.y + (to.y - from.y) * t + 5f * 4 * t * (1 - t)
+
+    /** Minare ile kalenin burcu arasına gerilen ışıklı yazı ve yeşil kandiller. */
+    private fun drawMahya(c: Canvas, text: String, time: Long, a: Float) {
+        if (a < 0.03f) return
+        if (written != text) { val (d, n) = Mahya.dots(text); val step = min(1.4f, (to.x - from.x - 14) / n); val x0 = (from.x + to.x - n * step) / 2
+            for (i in d.indices step 2) { val x = x0 + d[i] * step; d[i] = x; d[i + 1] = rope((x - from.x) / (to.x - from.x)) + 1.2f + d[i + 1] * step }
+            bulbs = d; written = text }
+        paint.color = fade(0xFF8A7A5A.toInt(), 0.5f * a); paint.strokeWidth = 0.4f
+        for (i in 0 until 24) { val t = i / 24f; val u = (i + 1) / 24f; c.drawLine(from.x + (to.x - from.x) * t, rope(t), from.x + (to.x - from.x) * u, rope(u), paint) }
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = fade(0xFFFFA62E.toInt(), (0.42f + 0.06f * sin(time / 700f)) * a); paint.strokeWidth = 3.4f; c.drawPoints(bulbs, paint)
+        paint.color = fade(0xFFFFF0C0.toInt(), a); paint.strokeWidth = 1.35f; c.drawPoints(bulbs, paint)
+        for ((px, py) in balconies) { halo(c, Land.x(px), Land.y(py), 15f, 0xFF3DFF9A.toInt(), 0.85f * a); paint.color = fade(0xFFC9FFE2.toInt(), a); paint.strokeWidth = 1.1f
+            for (i in -3..3) c.drawPoint(Land.x(px + i * 6.5f), Land.y(py), paint) }
+        paint.color = Color.BLACK
+    }
+    private val balconies = listOf(864f to 379f)
+
+    /** İftar topu: vakit girince kaleden üç atış. */
+    private fun drawCannon(c: Canvas, past: Long) {
+        if (past !in 0..16_000) return
+        val x = Land.x(1050f); val y = Land.y(352f)
+        for (i in 0..2) { val t = (past - i * 4000) / 1000f; if (t < 0 || t > 7) continue
+            if (t < 0.35f) { halo(c, x, y, 60f, 0xFFFFC15A.toInt(), 0.9f * (1 - t / 0.35f)); halo(c, x, y, 20f, Color.WHITE, 1 - t / 0.35f) }
+            for (j in 0..3) halo(c, x - 3 - t * (5 + j * 2.5f), y - t * (1.5f + j * 1.6f), 5f + t * 3.4f + j * 1.5f, 0xFFE3E0DA.toInt(), 0.5f * (1 - t / 7)) }
     }
 
     private fun drawSmoke(c: Canvas, s: SkyState, time: Long, day: Float) {
