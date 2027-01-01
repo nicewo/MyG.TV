@@ -1,16 +1,11 @@
 package com.mygtech.mygtv
 
-import android.animation.ValueAnimator
-import android.animation.ArgbEvaluator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.View
@@ -30,49 +25,6 @@ fun View.roundClip(radiusDp: Int) {
             outline.setRoundRect(0, 0, view.width, view.height, dp(radiusDp).toFloat())
     }
     clipToOutline = true
-}
-
-/**
- * Odaktaki uygulamanın rengine bürünen arka plan. Işık lekesi tek bir küçük
- * alfa bitmap'i; renk geçişinde yalnızca boya rengi değişir.
- */
-class Backdrop(context: Context) : View(context) {
-    private val glow: Bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ALPHA_8).also {
-        val paint = Paint()
-        paint.shader = RadialGradient(64f, 64f, 64f,
-            intArrayOf(Color.BLACK, 0x66000000, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        Canvas(it).drawRect(0f, 0f, 128f, 128f, paint)
-    }
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val area = RectF()
-    private var color = 0xFF3D6FA8.toInt()
-    private var animator: ValueAnimator? = null
-
-    fun tint(target: Int) {
-        animator?.cancel()
-        animator = ValueAnimator.ofObject(ArgbEvaluator(), color, target).apply {
-            duration = 450
-            addUpdateListener { color = it.animatedValue as Int; invalidate() }
-            start()
-        }
-    }
-
-    private fun shade(level: Float) = Color.rgb(
-        (Color.red(color) * level).toInt() + 4,
-        (Color.green(color) * level).toInt() + 5,
-        (Color.blue(color) * level).toInt() + 7,
-    )
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        // Çok koyu zemin; sağ üstteki önizlemenin çevresi bir ton daha aydınlık.
-        canvas.drawColor(shade(0.11f))
-        paint.color = shade(0.32f)
-        area.set(w * 0.15f, -h * 0.95f, w * 1.45f, h * 1.15f)
-        canvas.drawBitmap(glow, null, area, paint)
-    }
 }
 
 /** Kart: odaklanınca büyür, öne çıkar ve beyaz çerçeve alır. */
@@ -162,7 +114,7 @@ class Pill(context: Context, label: String, action: () -> Unit) : TextView(conte
         fun shape(fill: Int) = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(fill) }
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), shape(Color.WHITE))
-            addState(intArrayOf(), shape(0x1AFFFFFF))
+            addState(intArrayOf(), shape(0x33FFFFFF))
         }
         setOnClickListener { action() }
     }

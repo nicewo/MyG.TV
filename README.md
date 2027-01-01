@@ -3,6 +3,8 @@
 Vestel Android TV (Android 14) için kumanda odaklı, hafif launcher. Saf Kotlin + Android View, harici kütüphane yok.
 
 ## Özellikler
+- Canlı gökyüzü: güneş ve ay gerçek konumunda ve evresinde, hava durumuna göre bulut, yağmur, kar, sis, şimşek; gece köyün ışıkları yanar, kutlama gecelerinde havai fişek
+- Hava kutusu: sıcaklık ve durum; OK ile saatlik/günlük tahmin, şehir seçimi ve "Gökyüzü gösterisi" (veri: Open-Meteo.com, konum izni yok)
 - Odaktaki uygulamanın rengine bürünen arka plan ve büyük önizleme
 - Favoriler + tüm uygulamalar; basılı tut (veya MENU): favori ekle/çıkar, sırala, gizle, uygulama bilgisi
 - "İzlemeye devam et" ve "Öneriler" sıraları (uygulamaların Android TV veritabanına yazdıkları)

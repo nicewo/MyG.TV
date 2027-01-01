@@ -10,15 +10,9 @@ import android.content.pm.PackageManager
 import android.text.TextUtils
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
-import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
@@ -29,6 +23,8 @@ import android.net.Uri
 import android.net.http.HttpResponseCache
 import java.io.File
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
@@ -41,11 +37,12 @@ import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Calendar
 import java.util.concurrent.Executors
 
 private const val EDGE = 48
 private const val READ_LISTINGS = "android.permission.READ_TV_LISTINGS"
-private const val MUTED = 0xFF9DAABD.toInt()
+private const val MUTED = 0xE0DCE5F0.toInt()
 
 class MainActivity : Activity() {
     private val store by lazy { Store(this) }
@@ -57,7 +54,15 @@ class MainActivity : Activity() {
     private var pending: Card? = null
     private val images by lazy { Images(applicationContext) }
 
-    private lateinit var backdrop: Backdrop
+    private lateinit var sky: Sky
+    private lateinit var chip: WeatherChip
+    private lateinit var heroGreet: TextView
+    private val weather by lazy { WeatherSource(applicationContext) }
+    private val ui = Handler(Looper.getMainLooper())
+    private var demoLeft = 0
+    private val minute = object : Runnable {
+        override fun run() { if (demoLeft == 0) refreshSky(); ui.postDelayed(this, 60_000) }
+    }
     private lateinit var heroTitle: TextView
     private lateinit var heroArt: ImageView
     private lateinit var network: TextView
@@ -95,7 +100,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HttpResponseCache.install(File(cacheDir, "http"), 20L * 1024 * 1024)
-        window.setBackgroundDrawable(null) // Backdrop tüm ekranı boyuyor; çift çizim olmasın.
+        window.setBackgroundDrawable(null) // Gökyüzü tüm ekranı boyuyor; çift çizim olmasın.
         setContentView(buildScreen())
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -116,13 +121,67 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         reloadFeed()
+        sky.run(true)
+        ui.removeCallbacks(minute); minute.run()
         Guncelleyici.denetle(this)
+    }
+
+    /** Üstte başka uygulama varken gökyüzü durur, işlemci boşa çalışmaz. */
+    override fun onPause() {
+        sky.run(false); ui.removeCallbacks(minute)
+        super.onPause()
+    }
+
+    /** Saat, güneş/ay konumu ve hava durumunu gökyüzüne işler. */
+    private fun refreshSky() {
+        weather.refresh { runOnUiThread { if (!isDestroyed && demoLeft == 0) applySky() } }
+        applySky()
+    }
+
+    private fun applySky() {
+        if (demoLeft > 0) return
+        val now = System.currentTimeMillis(); val city = weather.city; val w = weather.now
+        val lat = city?.lat ?: 39.0; val lon = city?.lon ?: 35.0 // şehir seçilmediyse Türkiye'nin ortası
+        sky.show(SkyState(Astro.sun(now, lat, lon), Astro.moon(now, lat, lon), Astro.moonPhase(now), w?.code ?: 1, w?.cover ?: 20, w?.wind ?: 6f, celebration() != null))
+        chip.show(w, city?.name)
+        heroGreet.text = celebration() ?: when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..10 -> "Günaydın"; in 11..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler" }
+    }
+
+    /** Kutlama günleri: gece havai fişek, gündüz yalnız yazı. */
+    private fun celebration(): String? = Calendar.getInstance().let { it.get(Calendar.MONTH) * 100 + 100 + it.get(Calendar.DAY_OF_MONTH) }.let {
+        when (it) { 1231, 101 -> "Mutlu yıllar"; 423 -> "23 Nisan kutlu olsun"; 519 -> "19 Mayıs kutlu olsun"; 830 -> "30 Ağustos kutlu olsun"; 1029 -> "Cumhuriyet Bayramı kutlu olsun"; else -> null }
+    }
+
+    private fun weatherClicked() {
+        val w = weather.now; val city = weather.city
+        if (w == null || city == null) askCity(this, weather, ::refreshSky)
+        else showForecast(this, w, city.name, { askCity(this, weather, ::refreshSky) }, { demo(0) })
+    }
+
+    /** Gökyüzünün bütün hâllerini sırayla gösterir. */
+    private fun demo(step: Int) {
+        val scenes = listOf(
+            Triple("Gün doğumu", doubleArrayOf(3.0, -62.0), intArrayOf(1, 25)), Triple("Güneşli", doubleArrayOf(48.0, 28.0), intArrayOf(0, 8)),
+            Triple("Parçalı bulutlu", doubleArrayOf(36.0, 48.0), intArrayOf(2, 55)), Triple("Yağmurlu", doubleArrayOf(28.0, -20.0), intArrayOf(63, 95)),
+            Triple("Fırtına", doubleArrayOf(-3.0, 70.0), intArrayOf(95, 100)), Triple("Karlı", doubleArrayOf(22.0, 20.0), intArrayOf(73, 90)),
+            Triple("Sisli", doubleArrayOf(12.0, -45.0), intArrayOf(45, 80)), Triple("Gün batımı", doubleArrayOf(1.0, 60.0), intArrayOf(2, 40)),
+            Triple("Dolunay", doubleArrayOf(-35.0, 90.0), intArrayOf(0, 5)), Triple("Karlı gece", doubleArrayOf(-30.0, 90.0), intArrayOf(71, 70)),
+            Triple("Kutlama gecesi", doubleArrayOf(-40.0, 90.0), intArrayOf(0, 5)))
+        ui.removeCallbacksAndMessages("demo")
+        if (step >= scenes.size) { demoLeft = 0; shown?.let { shown = null; showHero(it) }; applySky(); return }
+        demoLeft = scenes.size - step
+        val (name, sun, air) = scenes[step]
+        sky.show(SkyState(Body(sun[0], sun[1]), Body(if (sun[0] < -10) 42.0 else -20.0, 25.0), 0.47, air[0], air[1], 14f, step == scenes.size - 1))
+        heroGreet.text = "Gökyüzü gösterisi"; heroTitle.text = name; heroInfo.text = "${step + 1} / ${scenes.size}"
+        ui.postAtTime({ demo(step + 1) }, "demo", android.os.SystemClock.uptimeMillis() + 7000)
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = reloadFeed()
 
     override fun onDestroy() {
         images.close()
+        weather.close()
+        ui.removeCallbacksAndMessages(null)
         unregisterReceiver(packages)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         worker.shutdown()
@@ -132,6 +191,8 @@ class MainActivity : Activity() {
     /** HOME tuşu: başa dön. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (demoLeft > 0) demo(99)
+        intent.getIntExtra("gosteri", -1).takeIf { it >= 0 }?.let { demo(it); return }
         focusFirst()
     }
 
@@ -149,23 +210,20 @@ class MainActivity : Activity() {
 
     private fun buildScreen(): View {
         val root = FrameLayout(this)
-        backdrop = Backdrop(this)
-        // Yumuşak ışık lekeleri çeyrek çözünürlükte çizilip GPU'da büyütülür.
+        sky = Sky(this)
         val screen = resources.displayMetrics
-        backdrop.pivotX = 0f
-        backdrop.pivotY = 0f
-        backdrop.scaleX = 4f
-        backdrop.scaleY = 4f
-        backdrop.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        root.addView(backdrop, screen.widthPixels / 4, screen.heightPixels / 4)
+        root.addView(sky, MATCH_PARENT, MATCH_PARENT)
         // Kişisel resim sol üste yerleşir: APK dışında durur, güncellemede kaybolmaz. Yerel derlemede assets da olur.
         val picture = BitmapFactory.decodeFile(personalPicture().path)
             ?: runCatching { assets.open("wallpaper.webp").use(BitmapFactory::decodeStream) }.getOrNull()
         if (picture != null) {
-            val width = screen.widthPixels / 3
+            sky.left = 0.38f
+            val width = root.dp(258)
             val height = width * picture.height / picture.width
-            root.addView(ImageView(this).apply { setImageBitmap(feather(picture, width, height)) },
-                FrameLayout.LayoutParams(width, height).apply { topMargin = root.dp(78) })
+            root.addView(ImageView(this).apply {
+                setImageBitmap(Bitmap.createScaledBitmap(picture, width, height, true)); roundClip(18); elevation = dp(10).toFloat()
+                foreground = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(2), 0x66FFFFFF) }
+            }, FrameLayout.LayoutParams(width, height).apply { leftMargin = root.dp(EDGE); topMargin = root.dp(92) })
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL // kayan sıralar üst alana taşmasın diye kırpılır
@@ -178,7 +236,7 @@ class MainActivity : Activity() {
 
         if (picture != null) {
             // Sol üçte bir resme ait: başlık resim ile önizleme kutusu arasına gelir.
-            hero.setPadding(screen.widthPixels / 3 + root.dp(16), 0, root.dp(EDGE), 0)
+            hero.setPadding(root.dp(EDGE + 258 + 28), 0, root.dp(EDGE), 0)
             heroTitle.textSize = 26f
         }
         shelves = Shelves(this)
@@ -201,22 +259,6 @@ class MainActivity : Activity() {
         return kept
     }
 
-    /** Resmi küçültür ve dört kenarını saydama doğru eritir. */
-    private fun feather(source: Bitmap, width: Int, height: Int): Bitmap {
-        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        canvas.drawBitmap(source, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
-        val paint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-        fun fade(x1: Float, y1: Float, share: Float) {
-            paint.shader = LinearGradient(0f, 0f, x1, y1, intArrayOf(0, Color.BLACK, Color.BLACK, 0),
-                floatArrayOf(0f, share, 1f - share, 1f), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        }
-        fade(width.toFloat(), 0f, 0.16f)
-        fade(0f, height.toFloat(), 0.20f)
-        return result
-    }
-
     private fun buildTopBar(): View {
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -226,15 +268,15 @@ class MainActivity : Activity() {
         bar.addView(text(" TV", 22f, 0xFF56B1FF.toInt()).apply { letterSpacing = 0.12f })
         network = text("", 12f, MUTED).apply { setPadding(dp(18), 0, 0, 0) }
         bar.addView(network)
+        chip = WeatherChip(this, ::weatherClicked)
+        chip.id = View.generateViewId()
+        chip.nextFocusLeftId = chip.id // en soldaki düğmeden "sol" aşağıdaki kartlara atlamasın
+        bar.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = bar.dp(16) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
-        var first = true
         fun pill(label: String, action: () -> Unit): Pill {
             val button = Pill(this, label, action)
             button.id = View.generateViewId()
-            // İlk düğmeden "sol" aşağıdaki kartlara atlamasın.
-            if (first) button.nextFocusLeftId = button.id
-            first = false
             bar.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = bar.dp(8) })
             return button
         }
@@ -280,6 +322,8 @@ class MainActivity : Activity() {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
+        heroGreet = text("", 14f, 0xFFFFD79A.toInt(), bold = true).apply { setPadding(0, 0, 0, dp(4)); maxLines = 1 }
+        words.addView(heroGreet)
         words.addView(heroTitle)
         words.addView(heroInfo)
         hero.addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -317,6 +361,7 @@ class MainActivity : Activity() {
         text = value
         textSize = size
         setTextColor(color)
+        setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
         if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
@@ -325,6 +370,7 @@ class MainActivity : Activity() {
         format12Hour = pattern
         textSize = size
         setTextColor(color)
+        setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
     }
 
     private fun hdmiInputs(): List<TvInputInfo> =
@@ -440,22 +486,26 @@ class MainActivity : Activity() {
 
     private fun showHero(card: Card) {
         if (shown === card) return
+        if (demoLeft > 0) demo(99)
         shown = card
         when (card) {
             is AppCard -> {
                 heroTitle.text = card.app.label
                 val lock = if (card.app.pkg in store.locked) "Kilitli  ·  " else ""
                 heroInfo.text = lock + "OK: aç  ·  basılı tut: menü"
-                backdrop.tint(card.app.accent)
+                sky.tint(card.app.accent)
             }
             is ProgramCard -> {
                 val source = apps.firstOrNull { it.pkg == card.program.pkg }
                 heroTitle.text = card.program.title
                 heroInfo.text = listOf(source?.label.orEmpty(), card.program.description)
                     .filter { it.isNotEmpty() }.joinToString("  ·  ")
-                card.art?.let { backdrop.tint(accentOf(it)) }
+                card.art?.let { sky.tint(accentOf(it)) }
             }
         }
+        // Uygulamada manzara açık kalır; büyük görsel yalnız film ve video kartlarında çıkar
+        heroArt.animate().cancel()
+        if (card is AppCard) { heroArt.animate().alpha(0f).translationX(heroArt.dp(24).toFloat()).setDuration(220).start(); return }
         heroArt.setImageBitmap(card.art)
         heroArt.alpha = 0f
         heroArt.translationX = heroArt.dp(24).toFloat()
