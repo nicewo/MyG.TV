@@ -199,14 +199,13 @@ class AramaSonuclari(context: Context, private val kutu: AramaKutusu) : LinearLa
         removeAllViews()
     }
 
-    /** Kutunun altında, sağ kenarları hizalı; en az 280dp. */
+    /** Kutunun altında, kutuyla aynı genişlik ve hizada. */
     private fun yerlestir() {
         val ust = parent as? View ?: return
         val kutuYeri = IntArray(2).also(kutu::getLocationInWindow)
         val ustYeri = IntArray(2).also(ust::getLocationInWindow)
-        val genislik = maxOf(kutu.width, dp(280))
-        layoutParams = FrameLayout.LayoutParams(genislik, WRAP_CONTENT).apply {
-            leftMargin = maxOf(kutuYeri[0] - ustYeri[0] + kutu.width - genislik, 0)
+        layoutParams = FrameLayout.LayoutParams(kutu.width, WRAP_CONTENT).apply {
+            leftMargin = kutuYeri[0] - ustYeri[0]
             topMargin = kutuYeri[1] - ustYeri[1] + kutu.height + dp(6)
         }
     }

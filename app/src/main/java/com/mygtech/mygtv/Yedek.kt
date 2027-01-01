@@ -131,7 +131,7 @@ private class Json(private val text: String) {
 private const val THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert
 private const val NOTE = "PIN ve kilit listesi yedeğe girmez."
 
-private fun qr(text: String, size: Int): Bitmap {
+internal fun qr(text: String, size: Int): Bitmap {
     val bits = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 4))
     val pixels = IntArray(size * size) { if (bits[it % size, it / size]) Color.BLACK else Color.WHITE }
     return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)

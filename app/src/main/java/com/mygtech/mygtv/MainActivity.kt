@@ -40,7 +40,10 @@ import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Calendar
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 private const val EDGE = 48
 private const val READ_LISTINGS = "android.permission.READ_TV_LISTINGS"
@@ -234,6 +237,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         Ayarlar.birak(settingsChanged)
+        panel?.close()
         closeMenu()
         images.close()
         weather.close()
@@ -367,6 +371,7 @@ class MainActivity : Activity() {
             openMenu(it, listOf(
                 MenuSatiri("Tüm ayarlar") { open(Intent(Settings.ACTION_SETTINGS)) },
                 MenuSatiri("Ağ ve Wi-Fi") { open(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+                MenuSatiri("Telefondan yönet") { telefondanYonet() },
                 MenuSatiri("Güncelleme denetle · 1.0.${Guncelleyici.kurulu(this)}") { Guncelleyici.denetle(this, true) },
             ))
         }
@@ -380,6 +385,60 @@ class MainActivity : Activity() {
         clock.addView(clock("d MMMM EEEE", 12f, MUTED))
         bar.addView(clock)
         return bar
+    }
+
+    private var panel: PanelSunucu? = null
+
+    /** Paneli sunan sunucuyu açar ve QR'ını gösterir; pencere kapanınca sunucu durur. */
+    private fun telefondanYonet() {
+        panel?.close()
+        val pencere = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Telefondan yönet").setPositiveButton("Kapat", null).create()
+        val adres = PanelSunucu.yerelAdres()
+        val sunucu = adres?.let {
+            runCatching { PanelSunucu(it, yollar(), { runOnUiThread { pencere.dismiss() } }) }.getOrNull()
+        }
+        if (sunucu == null) {
+            pencere.setMessage(
+                if (adres == null) "Yerel ağ bağlantısı yok. TV'yi Wi-Fi ya da Ethernet ile ağa bağlayıp yeniden deneyin."
+                else "Sunucu başlatılamadı. Biraz sonra yeniden deneyin.",
+            )
+        } else {
+            panel = sunucu
+            val kutu = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(16), dp(12), dp(16), 0)
+                addView(ImageView(context).apply { setImageBitmap(qr(sunucu.url, dp(240))) }, LinearLayout.LayoutParams(dp(240), dp(240)))
+                addView(TextView(context).apply {
+                    text = "Aynı ağdaki telefonla QR kodu okutun\n${sunucu.gorunenAdres}"
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(12), 0, 0)
+                })
+            }
+            pencere.setView(kutu)
+            pencere.setOnDismissListener { sunucu.close() }
+        }
+        pencere.show()
+    }
+
+    /** Sunucu iş parçacığından çağrılır; kayıt ve ekran güncellemesi ana iş parçacığında yapılır. */
+    private fun yollar() = panelYollari(
+        sayfa = { assets.open("panel/index.html").use { it.readBytes() } },
+        gunlerOku = { Gunler.birlesik(Din.hazir, Gunler.oku(filesDir)) },
+        gunlerYaz = { liste ->
+            anaIsParcaciginda {
+                Gunler.kaydet(filesDir, liste).also { oldu -> if (oldu) { Din.yukle(Gunler.oku(filesDir)); applySky() } }
+            }
+        },
+        ayarOku = { Ayarlar.oku(this) },
+        ayarYaz = { ayar -> anaIsParcaciginda { Ayarlar.kaydet(this, ayar) } },
+    )
+
+    private fun <T> anaIsParcaciginda(islem: () -> T): T {
+        val gorev = FutureTask(Callable { islem() })
+        runOnUiThread(gorev)
+        return gorev.get(5, TimeUnit.SECONDS)
     }
 
     /** Klavyede Ara: adı tam tutan uygulama, yoksa YouTube, o da yoksa sistem araması. Aranan metin saklanmaz. */
