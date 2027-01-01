@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private lateinit var heroTitle: TextView
     private lateinit var heroArt: ImageView
     private lateinit var network: TextView
+    private lateinit var sourceButton: SimgeDugme
+    private var menu: AcilirMenu? = null
     private lateinit var heroInfo: TextView
     private lateinit var shelves: Shelves
     private lateinit var favoritesRow: LinearLayout
@@ -121,6 +123,7 @@ class MainActivity : Activity() {
     /** Bir uygulamadan dönünce "devam et" sırası güncellensin. */
     override fun onResume() {
         super.onResume()
+        sourceButton.visibility = if (hdmiInputs().isEmpty()) View.GONE else View.VISIBLE
         reloadFeed()
         sky.run(true)
         ui.removeCallbacks(minute); minute.run()
@@ -129,7 +132,7 @@ class MainActivity : Activity() {
 
     /** Üstte başka uygulama varken gökyüzü durur, işlemci boşa çalışmaz. */
     override fun onPause() {
-        closeStage(); sky.run(false); ui.removeCallbacks(minute)
+        closeMenu(); closeStage(); sky.run(false); ui.removeCallbacks(minute)
         super.onPause()
     }
 
@@ -204,6 +207,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = reloadFeed()
 
     override fun onDestroy() {
+        closeMenu()
         images.close()
         weather.close()
         ui.removeCallbacksAndMessages(null)
@@ -303,25 +307,23 @@ class MainActivity : Activity() {
         bar.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = bar.dp(16) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
-        fun pill(label: String, action: () -> Unit): Pill {
-            val button = Pill(this, label, action)
+        fun dugme(simge: Simge, label: String, action: (View) -> Unit): SimgeDugme {
+            lateinit var button: SimgeDugme
+            button = SimgeDugme(this, simge, label) { action(button) }
             button.id = View.generateViewId()
-            bar.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = bar.dp(8) })
+            bar.addView(button, LinearLayout.LayoutParams(bar.dp(36), bar.dp(36)).apply { marginEnd = bar.dp(8) })
             return button
         }
 
-        for (input in hdmiInputs()) {
-            val label = input.loadLabel(this).toString()
-            val button = pill(label) {
-                guard(input.id) {
-                    open(Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(input.id)))
-                }
-            }
-            button.setOnLongClickListener { lockMenu(label, input.id); true }
+        sourceButton = dugme(Simge.KAYNAK, "Kaynaklar") { openMenu(it, sourceRows()) }
+        sourceButton.visibility = if (hdmiInputs().isEmpty()) View.GONE else View.VISIBLE
+        dugme(Simge.ARA, "Ara") { open(Intent("android.search.action.GLOBAL_SEARCH")) }
+        dugme(Simge.AYARLAR, "Ayarlar") {
+            openMenu(it, listOf(
+                MenuSatiri("Tüm ayarlar") { open(Intent(Settings.ACTION_SETTINGS)) },
+                MenuSatiri("Ağ ve Wi-Fi") { open(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+            ))
         }
-        pill("Ara") { open(Intent("android.search.action.GLOBAL_SEARCH")) }
-        pill("Ağ") { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-        pill("Ayarlar") { open(Intent(Settings.ACTION_SETTINGS)) }
 
         val clock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -411,6 +413,33 @@ class MainActivity : Activity() {
             ?.sortedBy { it.id }
             .orEmpty()
 
+    /** Adlar ve bağlantı durumu menü her açıldığında yeniden okunur. */
+    private fun sourceRows(): List<MenuSatiri> {
+        val manager = getSystemService(TvInputManager::class.java)
+        val sources = hdmiInputs().map { input ->
+            val state = runCatching { manager?.getInputState(input.id) }.getOrNull()
+            val name = kaynakAdi(input.loadCustomLabel(this), input.loadLabel(this))
+            Kaynak(input.id, name, state == TvInputManager.INPUT_STATE_CONNECTED)
+        }
+        return kaynakSirasi(sources).map { source ->
+            MenuSatiri(source.ad, source.bagli, source.id in store.locked, { lockMenu(source.ad, source.id) }) {
+                guard(source.id) {
+                    open(Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(source.id)))
+                }
+            }
+        }
+    }
+
+    private fun openMenu(anchor: View, rows: List<MenuSatiri>) {
+        closeMenu()
+        if (rows.isNotEmpty()) menu = AcilirMenu(anchor, rows).also { it.ac() }
+    }
+
+    private fun closeMenu() {
+        menu?.kapat()
+        menu = null
+    }
+
     private fun reload() {
         worker.execute {
             val loaded = loadApps(applicationContext, cache)
@@ -447,7 +476,7 @@ class MainActivity : Activity() {
         renderFeed()
 
         if (wanted == null) {
-            if (currentFocus !is Pill || shown == null) focusFirst()
+            if ((currentFocus !is Pill && currentFocus !is SimgeDugme) || shown == null) focusFirst()
         } else {
             (wantedRow?.let { find(it, wanted) } ?: find(allRow, wanted))?.requestFocus() ?: focusFirst()
         }
