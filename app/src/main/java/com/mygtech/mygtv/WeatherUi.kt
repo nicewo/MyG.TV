@@ -83,7 +83,7 @@ class WeatherChip(context: Context, action: () -> Unit) : LinearLayout(context) 
 }
 
 /** Saatlik ve günlük tahmin. */
-fun showForecast(a: Activity, w: Weather, city: String, change: () -> Unit, demo: () -> Unit) {
+fun showForecast(a: Activity, w: Weather, city: String, change: () -> Unit, demo: () -> Unit, saver: () -> Unit) {
     val tr = Locale.forLanguageTag("tr-TR"); val clock = SimpleDateFormat("HH:mm", tr); val dayName = SimpleDateFormat("EEEE", tr); val now = System.currentTimeMillis()
     val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(28), dp(22), dp(28), dp(18)); background = glass(dp(22).toFloat(), 0xF70B1424.toInt(), 0x33FFFFFF) }
     fun row(top: Int) = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }.also { box.addView(it, LinearLayout.LayoutParams(-1, WRAP_CONTENT).apply { topMargin = box.dp(top) }) }
@@ -105,6 +105,7 @@ fun showForecast(a: Activity, w: Weather, city: String, change: () -> Unit, demo
     val dialog = Dialog(a, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
     val end = row(16)
     end.addView(Pill(a, "Şehri değiştir") { dialog.dismiss(); change() }); end.addView(Pill(a, "Gökyüzü gösterisi") { dialog.dismiss(); demo() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = box.dp(8) })
+    end.addView(Pill(a, "Ekran koruyucuyu göster") { dialog.dismiss(); saver() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = box.dp(8) })
     end.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f)); end.addView(a.label("Veri: Open-Meteo.com", 10f, 0x80FFFFFF.toInt()))
     dialog.setContentView(box); dialog.window?.apply { setBackgroundDrawable(ColorDrawable(0)); setLayout(box.dp(700), WRAP_CONTENT); setDimAmount(0.35f); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
     dialog.show()

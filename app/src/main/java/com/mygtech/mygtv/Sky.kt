@@ -11,22 +11,24 @@ import java.util.concurrent.Executors
 import kotlin.math.*
 
 /** Gökyüzünün çizilecek anı. Gösteri modunda elle de kurulur. */
-class SkyState(val sun: Body, val moon: Body, val moonPhase: Double, val code: Int, val cover: Int, val wind: Float, val festive: Boolean = false)
+class SkyState(val sun: Body, val moon: Body, val moonPhase: Double, val code: Int, val cover: Int, val wind: Float, val festive: Boolean = false, val season: Int = seasonNow())
 
-private fun mix(a: Int, b: Int, t: Float): Int {
+fun mix(a: Int, b: Int, t: Float): Int {
     val k = t.coerceIn(0f, 1f)
     fun c(s: Int) = (((a ushr s) and 255) + (((b ushr s) and 255) - ((a ushr s) and 255)) * k).toInt() shl s
     return c(24) or c(16) or c(8) or c(0)
 }
 private fun ramp(v: Double, from: Double, to: Double) = ((v - from) / (to - from)).coerceIn(0.0, 1.0).toFloat().let { it * it * (3 - 2 * it) }
-private fun fade(c: Int, a: Float) = (c and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
+fun fade(c: Int, a: Float) = (c and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
 
 /**
  * Canlı manzara. Gökyüzü ve tepeler dakikada bir küçük bitmap'e çizilir; her karede yalnızca
  * güneş/ay, bulut, yağış gibi hareketliler eklenir (saniyede 30 kare). Çizim alanı 960x540 birimdir.
+ * [panorama]: ekran koruyucuda manzara büyür ve kamera şehrin üstünde yavaşça gezer.
  */
-class Sky(context: Context) : View(context) {
-    private class Scene(val sky: Bitmap, val land: Bitmap)
+class Sky(context: Context, private val panorama: Boolean = false) : View(context) {
+    private class Scene(val sky: Bitmap, val land: Bitmap, val ground: Int)
+    private companion object { const val VIEW = 533.33f }
     private class Cloud(var x: Float, val y: Float, val size: Float, val speed: Float, val shape: Int, val alpha: Float)
     private class Burst(val x: Float, val y: Float, val at: Long, val color: Int, val r: Float)
 
@@ -37,6 +39,10 @@ class Sky(context: Context) : View(context) {
     private var scene: Scene? = null
     private var old: Scene? = null
     private var faded = 0L
+    private var past: SkyState? = null
+    private var camera = 0f
+    /** İki görünüm arasındaki geçiş süresi; hızlı gün akışında uzar. */
+    var fadeMs = 1200f
     private var running = false
     private var last = 0L
     private val builder = Executors.newSingleThreadExecutor()
@@ -94,8 +100,8 @@ class Sky(context: Context) : View(context) {
         if (before == null || before.code != next.code || abs(before.cover - next.cover) > 8) seedClouds(next)
         if (builder.isShutdown) return
         builder.execute {
-            val built = Scene(paintSky(next), paintLand(next))
-            post { old = scene; scene = built; state = next; faded = SystemClock.uptimeMillis(); if (!running) invalidate() }
+            val built = Scene(paintSky(next), Land.paint(lightOf(next), if (panorama) 3.5f else 2f), Land.groundColor(lightOf(next)))
+            post { old = scene; past = state; scene = built; state = next; faded = SystemClock.uptimeMillis(); if (!running) invalidate() }
         }
     }
 
@@ -109,10 +115,15 @@ class Sky(context: Context) : View(context) {
         clouds.sortBy { it.size }
     }
 
+    private fun side(b: Body) = ((b.az / 115).coerceIn(-1.0, 1.0) * 0.5 + 0.5).toFloat().let { left + it * (0.95f - left) }
     private fun place(b: Body): PointF {
-        val side = ((b.az / 115).coerceIn(-1.0, 1.0) * 0.5 + 0.5).toFloat()
-        val y = if (b.alt > 0) 262 - (b.alt / 70).coerceAtMost(1.0).pow(0.75) * 180 else 262 - b.alt * 5
-        return PointF((left + side * (0.95f - left)) * 960, max(y.toFloat(), 92f))
+        val y = if (b.alt > 0) 262 - (b.alt / 70).coerceAtMost(1.0).pow(0.75) * (if (panorama) 215 else 180) else 262 - b.alt * 5
+        return if (panorama) PointF(camera + side(b) * VIEW, max(y.toFloat(), 40f)) else PointF(side(b) * 960, max(y.toFloat(), 92f))
+    }
+    /** Geçiş sürerken güneş ve ay sıçramaz, kayar. */
+    private fun between(a: SkyState, b: SkyState, t: Float): SkyState {
+        fun move(x: Body, y: Body) = if (abs(x.az - y.az) > 180) y else Body(x.alt + (y.alt - x.alt) * t, x.az + (y.az - x.az) * t)
+        return SkyState(move(a.sun, b.sun), move(a.moon, b.moon), b.moonPhase, b.code, b.cover, b.wind, b.festive, b.season)
     }
 
     // --- dakikada bir çizilen katmanlar ---
@@ -142,56 +153,14 @@ class Sky(context: Context) : View(context) {
         // Ufukta, güneşin olduğu yanda sıcak ışık
         val warm = goldOf(s) * (1 - grey(s))
         if (warm > 0.02f) {
-            val at = place(s.sun)
-            p.shader = RadialGradient(at.x / 2, 134f, 210f, intArrayOf(fade(0xFFFFB066.toInt(), 0.75f * warm), fade(0xFFFF7A4A.toInt(), 0.28f * warm), 0x00FF7A4A), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+            val at = side(s.sun)
+            p.shader = RadialGradient(at * 480, 134f, 210f, intArrayOf(fade(0xFFFFB066.toInt(), 0.75f * warm), fade(0xFFFF7A4A.toInt(), 0.28f * warm), 0x00FF7A4A), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, 480f, 300f, p)
         }
         return b
     }
 
-    private fun paintLand(s: SkyState): Bitmap {
-        val b = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-        val day = dayOf(s); val night = nightOf(s); val air = sky(low, s, 1f); val r = Random(42)
-        val ground = mix(0xFF070C17.toInt(), 0xFF1F4A3E.toInt(), day)
-        val white = mix(0xFF50617F.toInt(), 0xFFDDE8F2.toInt(), day)
-        fun ridge(seed: Int, base: Float, amp: Float, x: Float): Float {
-            val k = seed * 1.7f
-            return base - amp * (0.5f + 0.28f * sin(x * 0.0085f + k) + 0.16f * sin(x * 0.021f + k * 2.3f) + 0.07f * sin(x * 0.057f + k * 3.1f))
-        }
-        fun layer(seed: Int, base: Float, amp: Float, haze: Float) {
-            val shape = Path().apply { moveTo(0f, 540f); var x = 0f; while (x <= 964) { lineTo(x, ridge(seed, base, amp, x)); x += 4 }; lineTo(964f, 540f); close() }
-            val color = mix(ground, air, haze)
-            p.shader = LinearGradient(0f, base - amp, 0f, base + 26, if (isSnow(s.code)) mix(color, white, 0.8f) else mix(color, Color.WHITE, 0.05f * day), color, Shader.TileMode.CLAMP)
-            c.drawPath(shape, p); p.shader = null
-        }
-        layer(1, 262f, 78f, 0.58f); layer(2, 272f, 46f, 0.34f); layer(3, 282f, 24f, 0.13f)
-        // Küçük köy: evler ve çamlar; gece pencereler yanar
-        val dark = mix(mix(ground, air, 0.10f), Color.BLACK, 0.35f)
-        for (i in 0 until 46) {
-            val x = 20 + r.nextFloat() * 920; val y = ridge(3, 282f, 24f, x) + 2
-            if (i % 3 != 0) {
-                val h = 7 + r.nextFloat() * 8; p.color = if (isSnow(s.code) && i % 2 == 0) mix(dark, white, 0.45f) else dark
-                c.drawPath(Path().apply { moveTo(x, y - h); lineTo(x - h * 0.34f, y); lineTo(x + h * 0.34f, y); close() }, p)
-            } else {
-                val w = 8 + r.nextFloat() * 6; val h = 5 + r.nextFloat() * 3
-                p.color = dark; c.drawRect(x, y - h, x + w, y + 2, p)
-                p.color = if (isSnow(s.code)) white else mix(dark, 0xFF7A3B2E.toInt(), 0.5f * day)
-                c.drawPath(Path().apply { moveTo(x - 1.5f, y - h); lineTo(x + w / 2, y - h - 4.5f); lineTo(x + w + 1.5f, y - h); close() }, p)
-                val lit = 1 - ramp(s.sun.alt, -4.0, 3.0)
-                if (lit > 0.05f) {
-                    p.color = fade(0xFFFFC766.toInt(), lit); c.drawRect(x + 1.8f, y - h + 1.5f, x + 3.8f, y - h + 3.7f, p); if (w > 10) c.drawRect(x + w - 4, y - h + 1.5f, x + w - 2, y - h + 3.7f, p)
-                    p.shader = RadialGradient(x + w / 2, y - h / 2, 13f, fade(0xFFFFB84D.toInt(), 0.30f * lit), 0x00FFB84D, Shader.TileMode.CLAMP); c.drawCircle(x + w / 2, y - h / 2, 13f, p); p.shader = null
-                }
-            }
-        }
-        // Kartların altındaki zemin koyulaşır, yazılar her havada okunur
-        p.shader = LinearGradient(0f, 276f, 0f, 400f, intArrayOf(0, 0xB3060A12.toInt(), 0xF2060A12.toInt()), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
-        c.drawRect(0f, 276f, 960f, 540f, p)
-        // Üst çubuk için hafif gölge
-        p.shader = LinearGradient(0f, 0f, 0f, 96f, fade(0xFF02050B.toInt(), 0.30f + 0.18f * day - 0.1f * night), 0, Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, 960f, 96f, p)
-        return b
-    }
+    private fun lightOf(s: SkyState) = Light(dayOf(s), 1 - ramp(s.sun.alt, -4.0, 3.0), sky(low, s, 1f), isSnow(s.code), s.season)
 
     private fun cloudShape(r: Random): Bitmap {
         val b = Bitmap.createBitmap(256, 112, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -213,27 +182,32 @@ class Sky(context: Context) : View(context) {
             val lit = (((if (phase < 0.5) u - edge else -u - edge) + 0.05f) / 0.10f).coerceIn(0f, 1f)
             var tone = 1f; for (s in spots) tone -= 0.17f * (1 - (hypot(u - s[0], v - s[1]) / s[2]).pow(3)).coerceAtLeast(0f)
             val color = mix(0xFF1B2640.toInt(), mix(0xFF9C937F.toInt(), 0xFFFFF6E0.toInt(), tone), lit)
-            px[y * n + x] = fade(color, ((1.03f - d) / 0.05f).coerceIn(0f, 1f) * (0.35f + 0.65f * lit))
+            px[y * n + x] = fade(color, ((1.03f - d) / 0.05f).coerceIn(0f, 1f) * (0.10f + 0.90f * lit))
         }
         return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
     }
 
     // --- her kare ---
 
+    private val edge = LinearGradient(0f, 277f, 0f, 400f, intArrayOf(0, 0xA6060A12.toInt(), 0xF2060A12.toInt()), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
+    private val roof = LinearGradient(0f, 0f, 0f, 96f, 0x6602050B, 0, Shader.TileMode.CLAMP)
+
     override fun onDraw(canvas: Canvas) {
-        val s = state; val now = scene
-        if (s == null || now == null) { canvas.drawColor(0xFF060A12.toInt()); return }
+        val target = state; val now = scene
+        if (target == null || now == null) { canvas.drawColor(0xFF060A12.toInt()); return }
         val time = SystemClock.uptimeMillis(); val dt = if (last == 0L) 0f else min((time - last) / 1000f, 0.1f); last = time
-        val k = width / 960f; canvas.save(); canvas.scale(k, k)
-        val blend = ((time - faded) / 1200f).coerceIn(0f, 1f); val before = old
-        if (blend >= 1f) old = null
-        fun layer(of: (Scene) -> Bitmap, from: Float, to: Float, h: Float) {
-            canvas.save(); canvas.clipRect(0f, from, 960f, to); area.set(0f, 0f, 960f, h)
+        val k = width / (if (panorama) VIEW else 960f); canvas.save(); canvas.scale(k, k)
+        if (panorama) { camera = (960 - VIEW) * (0.5f - 0.5f * cos(time % 150_000 / 150_000f * 2 * PI.toFloat())); canvas.translate(-camera, 0f) }
+        val blend = ((time - faded) / fadeMs).coerceIn(0f, 1f); val before = old; val from = past
+        if (blend >= 1f) { old = null; past = null }
+        val s = if (from != null && blend < 1f) between(from, target, blend) else target
+        fun layer(of: (Scene) -> Bitmap, x: Float, y: Float, w: Float, h: Float) {
+            area.set(x, y, x + w, y + h)
             if (before != null && blend < 1f) { paint.alpha = 255; canvas.drawBitmap(of(before), null, area, paint) }
-            paint.alpha = (blend * 255).toInt(); canvas.drawBitmap(of(now), null, area, paint); paint.alpha = 255; canvas.restore()
+            paint.alpha = (blend * 255).toInt(); canvas.drawBitmap(of(now), null, area, paint); paint.alpha = 255
         }
         paint.colorFilter = null
-        layer({ it.sky }, 0f, 292f, 600f) // altını tepeler tamamen örter
+        canvas.save(); canvas.clipRect(0f, 0f, 960f, 292f); if (panorama) layer({ it.sky }, camera, 0f, VIEW, 600f) else layer({ it.sky }, 0f, 0f, 960f, 600f); canvas.restore()
         val day = dayOf(s); val night = nightOf(s); val clear = 1 - (s.cover / 100f).pow(2) * 0.85f - if (isRain(s.code)) 0.35f else if (isSnow(s.code) || isFog(s.code)) 0.22f else 0f
         canvas.save(); canvas.clipRect(0f, 0f, 960f, 300f)
         drawStars(canvas, time, night * clear)
@@ -243,17 +217,57 @@ class Sky(context: Context) : View(context) {
         if (s.festive && night > 0.4f) drawFireworks(canvas, time)
         if (isStorm(s.code)) drawLightning(canvas, time)
         if (day > 0.6f && !isRain(s.code) && !isSnow(s.code)) drawBirds(canvas, time)
-        canvas.restore()
-        layer({ it.land }, 0f, 96f, 540f); layer({ it.land }, 180f, 540f, 540f)
-        canvas.save(); canvas.clipRect(0f, 0f, 960f, 300f)
+        layer({ it.land }, 0f, Land.TOP, 960f, Land.BOTTOM - Land.TOP)
+        drawFlag(canvas, time, day)
+        val dry = !isRain(s.code) && !isSnow(s.code)
+        if (s.season == WINTER || s.season == AUTUMN && day < 0.5f) drawSmoke(canvas, s, time, day)
+        if (dry) when (s.season) { SPRING -> drawPetals(canvas, s, time, day); AUTUMN -> drawLeaves(canvas, s, time, day); SUMMER -> if (night > 0.5f) drawFireflies(canvas, time) }
         if (isFog(s.code)) drawFog(canvas, time, day)
         if (isSnow(s.code)) drawSnow(canvas, s, time) else if (isRain(s.code)) drawRain(canvas, s, time)
         canvas.restore()
-        // Başlığın arkası hafif koyulaşır; sis ve açık bulutta da okunur
-        if (left > 0.2f) { paint.color = fade(0xFF06101E.toInt(), 0.14f + 0.16f * day); area.set(150f, 64f, 750f, 282f); canvas.drawBitmap(glow, null, area, paint) }
-        // Seçili uygulamanın rengi zemine yayılır
-        paint.color = fade(tint, 0.34f); area.set(-160f, 250f, 1120f, 800f); canvas.save(); canvas.clipRect(0f, 284f, 960f, 540f); canvas.drawBitmap(glow, null, area, paint); canvas.restore(); paint.color = Color.BLACK
+        if (!panorama) {
+            paint.color = now.ground; canvas.drawRect(0f, 299.5f, 960f, 540f, paint); paint.color = Color.BLACK
+            paint.shader = edge; canvas.drawRect(0f, 277f, 960f, 540f, paint); paint.shader = roof; canvas.drawRect(0f, 0f, 960f, 96f, paint); paint.shader = null
+            // Başlığın arkası hafif koyulaşır; sis ve açık bulutta da okunur
+            if (left > 0.2f) { paint.color = fade(0xFF06101E.toInt(), 0.14f + 0.16f * day); area.set(150f, 64f, 750f, 282f); canvas.drawBitmap(glow, null, area, paint) }
+            // Seçili uygulamanın rengi zemine yayılır
+            paint.color = fade(tint, 0.34f); area.set(-160f, 250f, 1120f, 800f); canvas.save(); canvas.clipRect(0f, 292f, 960f, 540f); canvas.drawBitmap(glow, null, area, paint); canvas.restore()
+        }
+        paint.color = Color.BLACK
         canvas.restore()
+    }
+
+    private fun drawFlag(c: Canvas, time: Long, day: Float) {
+        val x = Land.flag.x; val y = Land.flag.y; paint.color = mix(0xFF2A2F3A.toInt(), 0xFFB9C0C8.toInt(), day); c.drawRect(x - 0.35f, y - 13, x + 0.35f, y + 2, paint)
+        path.reset(); path.moveTo(x, y - 13); for (i in 1..6) path.lineTo(x + i * 2f, y - 13 + 0.8f * sin(time / 210f + i * 0.9f) * i / 6); for (i in 6 downTo 0) path.lineTo(x + i * 2f, y - 5 + 0.8f * sin(time / 210f + i * 0.9f) * i / 6); path.close()
+        paint.color = mix(0xFFA81722.toInt(), 0xFFE30A17.toInt(), day); c.drawPath(path, paint)
+        val w = 0.35f * sin(time / 210f + 2.2f); paint.color = Color.WHITE; c.drawCircle(x + 4.4f, y - 9 + w, 1.9f, paint); paint.color = mix(0xFFA81722.toInt(), 0xFFE30A17.toInt(), day); c.drawCircle(x + 5f, y - 9 + w, 1.5f, paint); paint.color = Color.WHITE; c.drawCircle(x + 7.2f, y - 9 + w, 0.75f, paint); paint.color = Color.BLACK
+    }
+
+    private fun drawSmoke(c: Canvas, s: SkyState, time: Long, day: Float) {
+        val color = mix(0xFF6A768C.toInt(), 0xFFEEF2F6.toInt(), day)
+        for ((i, p) in Land.chimneys.withIndex()) for (j in 0..2) { val t = (time / 5200f + j / 3f + i * 0.37f) % 1f; halo(c, p.x + t * (4 + s.wind * 0.9f) + 1.5f * sin(t * 6 + i), p.y - t * 24, 2.5f + t * 7.5f, color, 0.5f * (1 - t) * min(1f, t * 6)) }
+    }
+
+    private fun drift(i: Int, time: Long, speed: Float, wind: Float): Float { val t = (drops[i * 3 + 1] + time / 1000f * speed * (0.7f + 0.6f * drops[i * 3 + 2])) % 1f
+        points[0] = (drops[i * 3] * 1000 + t * (60 + wind * 9) + 16 * sin(time / 1300f + i * 1.7f)) % 1000 - 20; points[1] = 96 + t * 196; return t }
+
+    private fun drawPetals(c: Canvas, s: SkyState, time: Long, day: Float) {
+        paint.strokeCap = Paint.Cap.ROUND; paint.color = fade(mix(0xFF9C7F94.toInt(), 0xFFFFD3E0.toInt(), day), 0.92f); paint.strokeWidth = 2.1f
+        for (i in 0 until 34) { drift(i, time, 0.045f, s.wind); val a = time / 500f + i; lines[i * 4] = points[0]; lines[i * 4 + 1] = points[1]; lines[i * 4 + 2] = points[0] + 2.2f * cos(a); lines[i * 4 + 3] = points[1] + 1.3f * sin(a * 1.3f) }
+        c.drawLines(lines, 0, 34 * 4, paint); paint.color = Color.BLACK
+    }
+
+    private fun drawLeaves(c: Canvas, s: SkyState, time: Long, day: Float) {
+        paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 2.7f
+        for (g in 0..2) { var m = 0
+            for (i in g until 36 step 3) { drift(i, time, 0.07f, s.wind); val a = time / 380f + i; lines[m++] = points[0]; lines[m++] = points[1]; lines[m++] = points[0] + 3.6f * cos(a); lines[m++] = points[1] + 2.4f * sin(a * 1.4f) }
+            paint.color = mix(0xFF4A3526.toInt(), intArrayOf(0xFFE58B2C.toInt(), 0xFFC9522A.toInt(), 0xFFE6B63E.toInt())[g], 0.35f + 0.65f * day); c.drawLines(lines, 0, m, paint) }
+        paint.color = Color.BLACK
+    }
+
+    private fun drawFireflies(c: Canvas, time: Long) {
+        for (i in 0 until 18) { val a = max(0f, sin(time / 900f + i * 2.4f)); if (a > 0.05f) halo(c, drops[i * 3] * 960 + 14 * sin(time / 2100f + i), 246 + drops[i * 3 + 1] * 40 + 7 * sin(time / 1500f + i * 3), 4.2f, 0xFFE4FF7A.toInt(), a) }
     }
 
     private fun halo(c: Canvas, x: Float, y: Float, r: Float, color: Int, a: Float) { paint.color = fade(color, a); area.set(x - r, y - r, x + r, y + r); c.drawBitmap(glow, null, area, paint); paint.color = Color.BLACK }
@@ -338,14 +352,14 @@ class Sky(context: Context) : View(context) {
         if (time > birds + 26_000) birds = time + if (birds == 0L) 3000 else random.nextInt(12_000)
         val t = (time - birds) / 24_000f; if (t !in 0f..1f) return
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f; paint.color = 0xA61A2433.toInt()
-        for (i in 0..4) { val x = 300 + t * 740 - abs(i - 2) * 15; val y = 128 + (i - 2) * 9 - 26 * sin(t * 3); val f = 3.6f * sin(time / 130f + i); path.reset(); path.moveTo(x - 6, y - f); path.quadTo(x - 2, y - 2, x, y); path.quadTo(x + 2, y - 2, x + 6, y - f); c.drawPath(path, paint) }
+        for (i in 0..4) { val x = (if (panorama) camera - 40 else 300f) + t * 740 - abs(i - 2) * 15; val y = 128 + (i - 2) * 9 - 26 * sin(t * 3); val f = 3.6f * sin(time / 130f + i); path.reset(); path.moveTo(x - 6, y - f); path.quadTo(x - 2, y - 2, x, y); path.quadTo(x + 2, y - 2, x + 6, y - f); c.drawPath(path, paint) }
         paint.style = Paint.Style.FILL; paint.color = Color.BLACK
     }
 
     private val sparks = intArrayOf(0xFFFFD166.toInt(), 0xFFEF476F.toInt(), 0xFF56B1FF.toInt(), 0xFF7CF5B0.toInt(), 0xFFFF8A3D.toInt(), 0xFFC89BFF.toInt())
     private fun drawFireworks(c: Canvas, time: Long) {
         bursts.removeAll { time - it.at > 1900 }
-        if (bursts.size < 4 && random.nextInt(15) == 0) bursts += Burst((left + 0.05f + random.nextFloat() * (0.85f - left)) * 960, 92 + random.nextFloat() * 95, time, sparks[random.nextInt(sparks.size)], 42 + random.nextFloat() * 34)
+        if (bursts.size < 4 && random.nextInt(15) == 0) bursts += Burst(if (panorama) camera + 40 + random.nextFloat() * 450 else (left + 0.05f + random.nextFloat() * (0.85f - left)) * 960, 80 + random.nextFloat() * 90, time, sparks[random.nextInt(sparks.size)], 42 + random.nextFloat() * 34)
         paint.strokeCap = Paint.Cap.ROUND
         for (b in bursts) {
             val t = (time - b.at) / 1900f; val a = (1 - t * t); if (t < 0.25f) halo(c, b.x, b.y, 60f, b.color, 0.5f * (1 - t * 4))

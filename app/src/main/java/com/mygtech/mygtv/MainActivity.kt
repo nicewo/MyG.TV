@@ -128,7 +128,7 @@ class MainActivity : Activity() {
 
     /** Üstte başka uygulama varken gökyüzü durur, işlemci boşa çalışmaz. */
     override fun onPause() {
-        sky.run(false); ui.removeCallbacks(minute)
+        closeStage(); sky.run(false); ui.removeCallbacks(minute)
         super.onPause()
     }
 
@@ -140,22 +140,38 @@ class MainActivity : Activity() {
 
     private fun applySky() {
         if (demoLeft > 0) return
-        val now = System.currentTimeMillis(); val city = weather.city; val w = weather.now
-        val lat = city?.lat ?: 39.0; val lon = city?.lon ?: 35.0 // şehir seçilmediyse Türkiye'nin ortası
-        sky.show(SkyState(Astro.sun(now, lat, lon), Astro.moon(now, lat, lon), Astro.moonPhase(now), w?.code ?: 1, w?.cover ?: 20, w?.wind ?: 6f, celebration() != null))
+        val city = weather.city; val w = weather.now
+        sky.show(liveSky(weather))
         chip.show(w, city?.name)
         heroGreet.text = celebration() ?: when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..10 -> "Günaydın"; in 11..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler" }
-    }
-
-    /** Kutlama günleri: gece havai fişek, gündüz yalnız yazı. */
-    private fun celebration(): String? = Calendar.getInstance().let { it.get(Calendar.MONTH) * 100 + 100 + it.get(Calendar.DAY_OF_MONTH) }.let {
-        when (it) { 1231, 101 -> "Mutlu yıllar"; 423 -> "23 Nisan kutlu olsun"; 519 -> "19 Mayıs kutlu olsun"; 830 -> "30 Ağustos kutlu olsun"; 1029 -> "Cumhuriyet Bayramı kutlu olsun"; else -> null }
     }
 
     private fun weatherClicked() {
         val w = weather.now; val city = weather.city
         if (w == null || city == null) askCity(this, weather, ::refreshSky)
-        else showForecast(this, w, city.name, { askCity(this, weather, ::refreshSky) }, { demo(0) })
+        else showForecast(this, w, city.name, { askCity(this, weather, ::refreshSky) }, { demo(0) }, { openStage(0) })
+    }
+
+    private var stage: Stage? = null
+
+    /** Ekran koruyucuyu beklemeden gösterir; herhangi bir tuş kapatır. */
+    private fun openStage(first: Int) {
+        closeStage(); sky.run(false)
+        stage = Stage(this).also { addContentView(it, android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)); it.start(first) }
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun closeStage(): Boolean {
+        val open = stage ?: return false
+        stage = null; open.stop(); (open.parent as? android.view.ViewGroup)?.removeView(open)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); sky.run(true)
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (stage == null) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP) closeStage()
+        return true
     }
 
     /** Gökyüzünün bütün hâllerini sırayla gösterir. */
@@ -166,12 +182,15 @@ class MainActivity : Activity() {
             Triple("Fırtına", doubleArrayOf(-3.0, 70.0), intArrayOf(95, 100)), Triple("Karlı", doubleArrayOf(22.0, 20.0), intArrayOf(73, 90)),
             Triple("Sisli", doubleArrayOf(12.0, -45.0), intArrayOf(45, 80)), Triple("Gün batımı", doubleArrayOf(1.0, 60.0), intArrayOf(2, 40)),
             Triple("Dolunay", doubleArrayOf(-35.0, 90.0), intArrayOf(0, 5)), Triple("Karlı gece", doubleArrayOf(-30.0, 90.0), intArrayOf(71, 70)),
+            Triple("İlkbahar", doubleArrayOf(34.0, 30.0), intArrayOf(1, 22)), Triple("Yaz akşamı", doubleArrayOf(-20.0, 90.0), intArrayOf(0, 5)),
+            Triple("Sonbahar", doubleArrayOf(16.0, 52.0), intArrayOf(2, 35)), Triple("Kış", doubleArrayOf(24.0, 24.0), intArrayOf(75, 80)),
             Triple("Kutlama gecesi", doubleArrayOf(-40.0, 90.0), intArrayOf(0, 5)))
         ui.removeCallbacksAndMessages("demo")
         if (step >= scenes.size) { demoLeft = 0; shown?.let { shown = null; showHero(it) }; applySky(); return }
         demoLeft = scenes.size - step
         val (name, sun, air) = scenes[step]
-        sky.show(SkyState(Body(sun[0], sun[1]), Body(if (sun[0] < -10) 42.0 else -20.0, 25.0), 0.47, air[0], air[1], 14f, step == scenes.size - 1))
+        sky.show(SkyState(Body(sun[0], sun[1]), Body(if (sun[0] < -10) 42.0 else -20.0, 25.0), 0.47, air[0], air[1], 14f, step == scenes.size - 1,
+            when (name) { "İlkbahar" -> SPRING; "Yaz akşamı", "Güneşli" -> SUMMER; "Sonbahar" -> AUTUMN; "Kış", "Karlı", "Karlı gece" -> WINTER; else -> seasonNow() }))
         heroGreet.text = "Gökyüzü gösterisi"; heroTitle.text = name; heroInfo.text = "${step + 1} / ${scenes.size}"
         ui.postAtTime({ demo(step + 1) }, "demo", android.os.SystemClock.uptimeMillis() + 7000)
     }
@@ -192,6 +211,8 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (demoLeft > 0) demo(99)
+        closeStage()
+        intent.getIntExtra("koruyucu", -1).takeIf { it in 0..4 }?.let { ui.postDelayed({ openStage(it) }, 300); return }
         intent.getIntExtra("gosteri", -1).takeIf { it >= 0 }?.let { demo(it); return }
         focusFirst()
     }

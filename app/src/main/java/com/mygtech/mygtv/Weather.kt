@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Calendar
 import java.util.concurrent.Executors
 
 class Hour(val time: Long, val temp: Int, val code: Int, val day: Boolean)
@@ -92,4 +93,15 @@ class WeatherSource(context: Context) {
             (0 until h.getJSONArray("time").length()).map { Hour(h.t("time", it), h.i("temperature_2m", it), h.i("weather_code", it), h.i("is_day", it) == 1) },
             (0 until d.getJSONArray("time").length()).map { Day(d.t("time", it), d.i("weather_code", it), d.i("temperature_2m_max", it), d.i("temperature_2m_min", it), d.t("sunrise", it), d.t("sunset", it)) })
     }
+}
+
+/** Kutlama günleri: gece havai fişek, gündüz yalnız yazı. */
+fun celebration(): String? = Calendar.getInstance().let { it.get(Calendar.MONTH) * 100 + 100 + it.get(Calendar.DAY_OF_MONTH) }.let {
+    when (it) { 1231, 101 -> "Mutlu yıllar"; 423 -> "23 Nisan kutlu olsun"; 519 -> "19 Mayıs kutlu olsun"; 830 -> "30 Ağustos kutlu olsun"; 1029 -> "Cumhuriyet Bayramı kutlu olsun"; else -> null }
+}
+
+/** Şu anki (veya [time] anındaki) gerçek gökyüzü. */
+fun liveSky(source: WeatherSource, time: Long = System.currentTimeMillis()): SkyState {
+    val c = source.city; val w = source.now; val lat = c?.lat ?: 39.0; val lon = c?.lon ?: 35.0 // şehir seçilmediyse Türkiye'nin ortası
+    return SkyState(Astro.sun(time, lat, lon), Astro.moon(time, lat, lon), Astro.moonPhase(time), w?.code ?: 1, w?.cover ?: 20, w?.wind ?: 6f, celebration() != null)
 }
