@@ -14,6 +14,12 @@ Vestel Android TV (Android 14) için kumanda odaklı, hafif launcher. Saf Kotlin
 - Arama: yazarken kutunun altında eşleşen uygulamalar (en çok 4; Türkçe harf farkı gözetilmez) ile "YouTube'da ara", "Orbit'te ara", "Tüm TV'de ara" satırları. Klavyede Ara: adı tam tutan uygulama, yoksa YouTube, o da yoksa sistem araması. Aranan metin saklanmaz
 - PIN kilidi (uygulama: menüden; HDMI girişi: kaynak menüsünde basılı tut)
 - Üst çubukta simgeler: Kaynak (HDMI girişleri, bağlı olanlar üstte), Ara, Dişli (tüm ayarlar, ağ ve Wi-Fi, güncelleme denetle · kurulu sürüm); saat/tarih
+- Telefondan yönet: özel günler, ekran ayarları, şehir, uygulamalar, resimler ve yedek tarayıcıdan düzenlenir
+
+## Telefondan yönet
+TV'de menüden "Telefondan yönet"i açın; QR kodu okutun ya da ekrandaki adresi aynı ağdaki telefonun/bilgisayarın tarayıcısına yazıp 6 haneli kodu girin. İstek gelmezse 15 dakikada kendiliğinden kapanır. Trafik yerel ağda **şifresizdir**; yalnız güvendiğiniz ağda kullanın.
+
+"Yedek" sekmesi `myg-tv-yedek.json` indirir (özel günler, ekran ayarları, favoriler, gizlenenler, şehir). PIN, kilit listesi, panel anahtarı ve resimler dosyada yoktur. Geri yüklemeden önce özet gösterilir; dosyada geçersiz bir kayıt varsa hiçbir şey değişmez. TV'deki QR yedek kodu da burada açılır.
 
 ## Derleme ve kurulum
 ```
@@ -36,7 +42,7 @@ adb shell pm enable com.google.android.tvlauncher
 ```
 
 ## Arka plan resmi
-`adb push wallpaper.webp /data/local/tmp/mygtv-resim.webp` ve `adb shell chmod 644 /data/local/tmp/mygtv-resim.webp` (16:9), sonra uygulamayı yeniden açın. Güncellemede kaybolmaz. Sol üstte ekranın üçte biri boyutunda, kenarları zemine karışarak görünür. Dosya yoksa renkli arka plan kullanılır.
+Resimler "Telefondan yönet" → "Resimler" sekmesinden eklenir. İkinci yol olarak adb: `adb push wallpaper.webp /data/local/tmp/mygtv-resim.webp` ve `adb shell chmod 644 /data/local/tmp/mygtv-resim.webp` (16:9), sonra uygulamayı yeniden açın. Güncellemede kaybolmaz. Sol üstte ekranın üçte biri boyutunda, kenarları zemine karışarak görünür. Dosya yoksa renkli arka plan kullanılır.
 
 ## Ekran koruyucu
 ```

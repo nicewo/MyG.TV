@@ -284,7 +284,8 @@ fun panelYollari(
     uygulamalar: UygulamaKaynagi? = null,
     sehir: SehirKaynagi? = null,
     resimler: ResimKaynagi? = null,
-): List<Yol> = uygulamalar?.let(::uygulamaYollari).orEmpty() + sehir?.let(::sehirYollari).orEmpty() + resimler?.let(::resimYollari).orEmpty() + listOf(
+): List<Yol> = (if (uygulamalar == null || sehir == null) emptyList() else yedekYollari(gunlerOku, gunlerYaz, ayarOku, ayarYaz, uygulamalar, sehir)) +
+    uygulamalar?.let(::uygulamaYollari).orEmpty() + sehir?.let(::sehirYollari).orEmpty() + resimler?.let(::resimYollari).orEmpty() + listOf(
     Yol("GET", "/") { Yanit(200, dosya("index.html"), "text/html; charset=utf-8") },
     Yol("GET", "/panel.css") { Yanit(200, dosya("panel.css"), "text/css; charset=utf-8") },
     Yol("GET", "/panel.js") { Yanit(200, dosya("panel.js"), "text/javascript; charset=utf-8") },
@@ -299,6 +300,42 @@ fun panelYollari(
     Yol("PUT", "/api/ayarlar") {
         ayarYaz(ayarCoz(it.toString(Charsets.UTF_8), ayarOku()))
         Yanit.json(ayarOku().json())
+    },
+)
+
+/**
+ * Yedek indirme, özet ve geri yükleme. Dosyanın tamamı doğrulanmadan hiçbir şey yazılmaz;
+ * yazılamama olasılığı olan günler ilk yazılır.
+ */
+private fun yedekYollari(
+    gunlerOku: () -> List<OzelGun>,
+    gunlerYaz: (List<OzelGun>) -> Boolean,
+    ayarOku: () -> Ayarlar,
+    ayarYaz: (Ayarlar) -> Unit,
+    uygulamalar: UygulamaKaynagi,
+    sehir: SehirKaynagi,
+) = listOf(
+    Yol("GET", "/api/yedek") {
+        val d = uygulamalar.oku()
+        val hazir = Din.hazir.associateBy { it.id }
+        Yanit.json(Yedek(d.favoriler, d.gizli, sehir.simdiki(), gunlerOku().filter { it != hazir[it.id] }, ayarOku()).dosya())
+    },
+    Yol("POST", "/api/yedek-ozet") {
+        val y = Yedek.oku(it.toString(Charsets.UTF_8))
+        Yanit.json(
+            JSONObject().put("gun", y.gunler?.size ?: JSONObject.NULL).put("favori", y.favorites.size).put("gizli", y.hidden.size)
+                .put("ayarlar", y.ayarlar != null).put("sehir", y.city?.name ?: "").toString(),
+        )
+    },
+    Yol("POST", "/api/yedek") {
+        val y = Yedek.oku(it.toString(Charsets.UTF_8))
+        y.gunler?.let { g -> require(gunlerYaz(g)) { "Günler kaydedilemedi, hiçbir şey değişmedi" } }
+        y.ayarlar?.let(ayarYaz)
+        // Kilitli uygulamanın gizliliği TV'deki hâlinde kalır.
+        val d = uygulamalar.oku()
+        uygulamalar.yaz(y.favorites, (y.hidden - d.kilitli) + (d.gizli intersect d.kilitli))
+        y.city?.let(sehir.sec)
+        Yanit.json("{}")
     },
 )
 
@@ -397,7 +434,7 @@ private fun sorgu(ham: ByteArray, ad: String): String = ham.toString(Charsets.UT
     .firstOrNull { it.startsWith("$ad=") }?.let { URLDecoder.decode(it.substringAfter('='), "UTF-8") }.orEmpty()
 
 /** Dosyadan okumanın aksine hatalı kayıt atlanmaz, istek bütünüyle reddedilir. */
-private fun gunleriCoz(metin: String): List<OzelGun> {
+internal fun gunleriCoz(metin: String): List<OzelGun> {
     val dizi = requireNotNull(runCatching { JSONArray(metin) }.getOrNull()) { "Bozuk JSON: gün listesi bekleniyor" }
     val list = (0 until dizi.length()).map { i ->
         requireNotNull(dizi.optJSONObject(i)?.let { Gunler.coz("[$it]").singleOrNull() }) { "${i + 1}. gün kaydı geçersiz" }
@@ -407,7 +444,7 @@ private fun gunleriCoz(metin: String): List<OzelGun> {
 }
 
 /** Gönderilmeyen alan [simdiki] değerinde kalır; türü yanlış alan reddedilir. */
-private fun ayarCoz(metin: String, simdiki: Ayarlar): Ayarlar {
+internal fun ayarCoz(metin: String, simdiki: Ayarlar): Ayarlar {
     val gelen = requireNotNull(runCatching { JSONObject(metin) }.getOrNull()) { "Bozuk JSON: ayar nesnesi bekleniyor" }
     val sonuc = JSONObject(simdiki.json())
     for (ad in gelen.keys()) {

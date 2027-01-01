@@ -13,7 +13,7 @@
   <button type="button" data-sekme="ekran">Ekran</button>
   <button type="button" data-sekme="uygulamalar">Uygulamalar</button>
   <button type="button" data-sekme="resimler">Resimler</button>
-  <button type="button" hidden>Yedek</button>
+  <button type="button" data-sekme="yedek">Yedek</button>
 </nav>
 <p id="durum" role="status" hidden></p>
 <button type="button" id="yeniden" hidden>Yeniden dene</button>
@@ -114,6 +114,27 @@
     <h2>Resimler</h2>
     <p class="alt">Tarih verilen resim varsa o gün yalnız o görünür.</p>
     <ul id="r-liste"></ul>
+  </section>
+</div>
+
+<div id="yedek" class="sutun" hidden>
+  <section class="kart">
+    <h2>Yedek al</h2>
+    <p class="alt">Özel günler, ekran ayarları, favoriler, gizlenenler ve şehir tek dosyaya iner. Resimler yedeğe dahil değildir. PIN ve kilit listesi de yazılmaz.</p>
+    <div class="dugmeler"><button type="button" class="ana" id="y-indir">Yedeği indir</button></div>
+  </section>
+  <section class="kart">
+    <h2>Geri yükle</h2>
+    <label>Yedek dosyası <input id="y-dosya" type="file" accept=".json,application/json"></label>
+    <label>ya da TV'deki QR yedek kodu <input id="y-kod" autocomplete="off"></label>
+    <div class="dugmeler"><button type="button" id="y-incele">İncele</button></div>
+    <div id="y-onay" hidden>
+      <p id="y-ozet" class="uyari"></p>
+      <div class="dugmeler">
+        <button type="button" class="ana" id="y-yukle">Geri yükle</button>
+        <button type="button" id="y-vazgec">Vazgeç</button>
+      </div>
+    </div>
   </section>
 </div>
 

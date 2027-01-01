@@ -359,11 +359,71 @@ for (const b of document.querySelectorAll('nav [data-sekme]')) {
   b.addEventListener('click', () => {
     sekme = b.dataset.sekme;
     for (const d of document.querySelectorAll('nav [data-sekme]')) d.classList.toggle('secili', d === b);
-    for (const ad of ['gunler', 'ekran', 'uygulamalar', 'resimler']) $(ad).hidden = ad !== sekme;
+    for (const ad of ['gunler', 'ekran', 'uygulamalar', 'resimler', 'yedek']) $(ad).hidden = ad !== sekme;
     durum('');
     if (!$('icerik').hidden) sekmeYukle();
   });
 }
+
+/* Yedek: önce özet gösterilir, onaydan sonra aynı metin geri yüklenir. */
+let yedekMetni = '';
+
+function yedekKapat() {
+  yedekMetni = '';
+  $('y-onay').hidden = true;
+}
+
+$('y-indir').addEventListener('click', async () => {
+  try {
+    const veri = await api('GET', '/api/yedek');
+    const a = ogesi('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(veri)], { type: 'application/json' }));
+    a.download = 'myg-tv-yedek.json';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    durum('');
+  } catch (e) {
+    durum(e.message, true);
+  }
+});
+
+$('y-dosya').addEventListener('change', () => { $('y-kod').value = ''; yedekKapat(); });
+$('y-kod').addEventListener('input', () => { $('y-dosya').value = ''; yedekKapat(); });
+$('y-vazgec').addEventListener('click', yedekKapat);
+
+$('y-incele').addEventListener('click', async () => {
+  yedekKapat();
+  const dosya = $('y-dosya').files[0];
+  try {
+    const metin = dosya ? await dosya.text() : $('y-kod').value.trim();
+    if (!metin) return durum('Dosya seçin ya da kodu yapıştırın', true);
+    const o = await api('POST', '/api/yedek-ozet', metin);
+    const parcalar = [`${o.favori} favori`, `${o.gizli} gizli uygulama`];
+    if (o.gun !== null) parcalar.unshift(`${o.gun} özel gün kaydı`);
+    if (o.ayarlar) parcalar.push('ekran ayarları');
+    if (o.sehir) parcalar.push(`şehir: ${o.sehir}`);
+    $('y-ozet').textContent = `TV'deki şunlar yedektekiyle değiştirilecek: ${parcalar.join(', ')}.`;
+    yedekMetni = metin;
+    $('y-onay').hidden = false;
+    durum('');
+  } catch (e) {
+    durum(e.message, true);
+  }
+});
+
+$('y-yukle').addEventListener('click', async () => {
+  const metin = yedekMetni;
+  yedekKapat();
+  try {
+    await api('POST', '/api/yedek', metin);
+    await yukle();
+    durum('Geri yüklendi');
+  } catch (e) {
+    durum(e.message, true);
+  }
+});
 
 /* Ekran */
 const SELAMLAR = { sabah: 'Günaydın', gunduz: 'İyi günler', aksam: 'İyi akşamlar', gece: 'İyi geceler' };

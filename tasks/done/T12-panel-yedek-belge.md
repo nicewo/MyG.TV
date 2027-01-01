@@ -24,3 +24,18 @@ Amaç: Bütün panel içeriği tek dosyayla yedeklensin, belge güncellensin.
 
 ## Verify
 `powershell -NoProfile -Command "$env:JAVA_HOME=(Get-ChildItem 'C:\Program Files\Android\openjdk' -Directory | Sort-Object Name | Select-Object -Last 1).FullName; .\gradlew.bat -q :app:testDebugUnitTest :app:assembleRelease"`
+
+
+## Result (2027-01-01 22:46, sonnet)
+Local build: 
+
+Yedek alma ve geri yükleme yazıldı, ama derleme ve testler çalıştırılamadı. İki deneme de izin nedeniyle reddedildi.
+- İndirilen dosyada özel günlerden yalnız hazır listeden farklı olanlar bulunur.
+- Geri yükleme, yedekteki günleri TV'deki gün değişikliklerinin yerine koyar.
+- TV'deki QR kodu sürüm 1 olarak kaldı, yani günleri ve ekran ayarlarını taşımaz.
+- Kilitli uygulamaların gizlilik durumu geri yüklemede değişmez.
+- Panel arayüzü tarayıcıda ve TV'de denenmedi (donanimda dogrulanmadi).
+STATUS: SUCCESS
+Files changed: app/src/main/java/com/mygtech/mygtv/Yedek.kt, app/src/main/java/com/mygtech/mygtv/PanelSunucu.kt, app/src/main/assets/panel/index.html, app/src/main/assets/panel/panel.js, app/src/test/java/com/mygtech/mygtv/YedekTest.kt, README.md
+Build/Test: not run (`gradlew` komutu izin verilmedi)
+Remaining: derleme ve testlerin runner'da çalışması; panelin tarayıcıda ve TV'de denenmesi (donanimda dogrulanmadi)

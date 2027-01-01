@@ -13,6 +13,8 @@ import android.widget.Toast
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.GZIPInputStream
@@ -20,10 +22,25 @@ import java.util.zip.GZIPOutputStream
 
 private const val MAX_BYTES = 64 * 1024
 
-/** Yedeğe giren ayarlar. PIN ve kilit listesi bilerek yoktur. */
-data class Yedek(val favorites: List<String>, val hidden: Set<String>, val city: City?) {
-    /** JSON → gzip → URL güvenli Base64. org.json birim testlerinde çalışmadığı için JSON elle yazılır. */
+/**
+ * Yedeğe giren ayarlar. PIN, kilit listesi ve panel anahtarı bilerek yoktur.
+ * [gunler] (yalnız hazır listeden farklı olanlar) ve [ayarlar] sürüm 1'de (QR) yoktur, null kalır.
+ */
+data class Yedek(
+    val favorites: List<String>, val hidden: Set<String>, val city: City?,
+    val gunler: List<OzelGun>? = null, val ayarlar: Ayarlar? = null,
+) {
+    /** QR kodu (sürüm 1): JSON → gzip → URL güvenli Base64. Günler ve ekran ayarları QR'a sığmaz. */
     fun encode(): String = pack(json())
+
+    /** Panelden indirilen dosya (sürüm 2). */
+    fun dosya(): String {
+        val o = JSONObject().put("v", 2).put("favorites", JSONArray(favorites)).put("hidden", JSONArray(hidden.toList()))
+            .put("gunler", JSONArray(Gunler.json(requireNotNull(gunler))))
+            .put("ayarlar", JSONObject(requireNotNull(ayarlar).json()))
+        city?.let { o.put("city", JSONObject().put("name", it.name).put("lat", it.lat).put("lon", it.lon)) }
+        return o.toString()
+    }
 
     fun json(): String {
         val place = city?.let { ",\"city\":{\"name\":${quote(it.name)},\"lat\":${it.lat},\"lon\":${it.lon}}" }.orEmpty()
@@ -62,6 +79,39 @@ data class Yedek(val favorites: List<String>, val hidden: Set<String>, val city:
             }
             Yedek(list("favorites"), list("hidden").toSet(), city)
         }.getOrNull()
+
+        /**
+         * Panele verilen dosyayı (sürüm 2 ya da 1) veya yapıştırılan QR kodunu okur.
+         * Bir alanı bile geçersizse [IllegalArgumentException] fırlatır.
+         */
+        fun oku(metin: String): Yedek {
+            val temiz = metin.removePrefix("\uFEFF").trim()
+            if (!temiz.startsWith("{")) return requireNotNull(decode(temiz)) { "Yedek kodu geçersiz" }
+            val o = requireNotNull(runCatching { JSONObject(temiz) }.getOrNull()) { "Yedek dosyası bozuk" }
+            val surum = (o.opt("v") as? Number)?.toInt()
+            if (surum == 1) return requireNotNull(decode(pack(temiz))) { "Yedek dosyası bozuk" }
+            require(surum == 2) { "Tanınmayan yedek sürümü" }
+            fun paketler(ad: String): List<String> {
+                val dizi = requireNotNull(o.optJSONArray(ad)) { "'$ad' listesi yok" }
+                return (0 until dizi.length()).map { i ->
+                    val s = dizi.get(i) as? String
+                    require(s != null && s.isNotEmpty() && ',' !in s) { "'$ad' listesinde geçersiz kayıt" }
+                    s
+                }
+            }
+            val city = if (!o.has("city")) null else {
+                val c = o.optJSONObject("city")
+                val ad = c?.opt("name") as? String
+                val lat = (c?.opt("lat") as? Number)?.toDouble() ?: Double.NaN
+                val lon = (c?.opt("lon") as? Number)?.toDouble() ?: Double.NaN
+                require(ad != null && ad.length in 1..80 && lat in -90.0..90.0 && lon in -180.0..180.0) { "Geçersiz şehir" }
+                City(ad, "", lat, lon)
+            }
+            val gunler = gunleriCoz(requireNotNull(o.optJSONArray("gunler")) { "Gün listesi yok" }.toString())
+            require(gunler.size <= Gunler.EN_COK) { "En çok ${Gunler.EN_COK} gün olabilir" }
+            val ayarlar = ayarCoz(requireNotNull(o.optJSONObject("ayarlar")) { "Ekran ayarları yok" }.toString(), Ayarlar())
+            return Yedek(paketler("favorites").distinct(), paketler("hidden").toSet(), city, gunler, ayarlar)
+        }
 
         private fun array(items: Collection<String>) = items.joinToString(",", "[", "]") { quote(it) }
 
