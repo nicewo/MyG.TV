@@ -28,7 +28,7 @@ fun fade(c: Int, a: Float) = (c and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255).toI
  */
 class Sky(context: Context, private val panorama: Boolean = false) : View(context) {
     private class Scene(val sky: Bitmap, val land: Bitmap, val ground: Int)
-    private companion object { const val VIEW = 533.33f }
+    private companion object { const val VIEW = 640f }
     private class Cloud(var x: Float, val y: Float, val size: Float, val speed: Float, val shape: Int, val alpha: Float)
     private class Burst(val x: Float, val y: Float, val at: Long, val color: Int, val r: Float)
 
@@ -100,7 +100,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         if (before == null || before.code != next.code || abs(before.cover - next.cover) > 8) seedClouds(next)
         if (builder.isShutdown) return
         builder.execute {
-            val built = Scene(paintSky(next), Land.paint(lightOf(next), if (panorama) 3.5f else 2f), Land.groundColor(lightOf(next)))
+            val built = Scene(paintSky(next), Land.paint(context.applicationContext, lightOf(next), if (panorama) 2234 else 1920), Land.groundColor(lightOf(next)))
             post { old = scene; past = state; scene = built; state = next; faded = SystemClock.uptimeMillis(); if (!running) invalidate() }
         }
     }
@@ -160,7 +160,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         return b
     }
 
-    private fun lightOf(s: SkyState) = Light(dayOf(s), 1 - ramp(s.sun.alt, -4.0, 3.0), sky(low, s, 1f), isSnow(s.code), s.season)
+    private fun lightOf(s: SkyState) = Light(dayOf(s), 1 - ramp(s.sun.alt, -4.0, 3.0), goldOf(s), grey(s), isFog(s.code), sky(low, s, 1f), isSnow(s.code), s.season)
 
     private fun cloudShape(r: Random): Bitmap {
         val b = Bitmap.createBitmap(256, 112, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -189,7 +189,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
 
     // --- her kare ---
 
-    private val edge = LinearGradient(0f, 277f, 0f, 400f, intArrayOf(0, 0xA6060A12.toInt(), 0xF2060A12.toInt()), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
+    private val edge = LinearGradient(0f, 284f, 0f, 372f, intArrayOf(0, 0x73060A12, 0xF2060A12.toInt()), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
     private val roof = LinearGradient(0f, 0f, 0f, 96f, 0x6602050B, 0, Shader.TileMode.CLAMP)
 
     override fun onDraw(canvas: Canvas) {
@@ -209,7 +209,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         paint.colorFilter = null
         canvas.save(); canvas.clipRect(0f, 0f, 960f, 292f); if (panorama) layer({ it.sky }, camera, 0f, VIEW, 600f) else layer({ it.sky }, 0f, 0f, 960f, 600f); canvas.restore()
         val day = dayOf(s); val night = nightOf(s); val clear = 1 - (s.cover / 100f).pow(2) * 0.85f - if (isRain(s.code)) 0.35f else if (isSnow(s.code) || isFog(s.code)) 0.22f else 0f
-        canvas.save(); canvas.clipRect(0f, 0f, 960f, 300f)
+        canvas.save(); canvas.clipRect(0f, 0f, 960f, Land.BOTTOM)
         drawStars(canvas, time, night * clear)
         drawMoon(canvas, s, day, clear)
         drawSun(canvas, s, time, clear)
@@ -218,6 +218,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         if (isStorm(s.code)) drawLightning(canvas, time)
         if (day > 0.6f && !isRain(s.code) && !isSnow(s.code)) drawBirds(canvas, time)
         layer({ it.land }, 0f, Land.TOP, 960f, Land.BOTTOM - Land.TOP)
+        drawWater(canvas, time, day, s)
         drawFlag(canvas, time, day)
         val dry = !isRain(s.code) && !isSnow(s.code)
         if (s.season == WINTER || s.season == AUTUMN && day < 0.5f) drawSmoke(canvas, s, time, day)
@@ -226,22 +227,37 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         if (isSnow(s.code)) drawSnow(canvas, s, time) else if (isRain(s.code)) drawRain(canvas, s, time)
         canvas.restore()
         if (!panorama) {
-            paint.color = now.ground; canvas.drawRect(0f, 299.5f, 960f, 540f, paint); paint.color = Color.BLACK
-            paint.shader = edge; canvas.drawRect(0f, 277f, 960f, 540f, paint); paint.shader = roof; canvas.drawRect(0f, 0f, 960f, 96f, paint); paint.shader = null
+            paint.color = now.ground; canvas.drawRect(0f, Land.BOTTOM - 0.5f, 960f, 540f, paint); paint.color = Color.BLACK
+            paint.shader = edge; canvas.drawRect(0f, 284f, 960f, 540f, paint); paint.shader = roof; canvas.drawRect(0f, 0f, 960f, 96f, paint); paint.shader = null
             // Başlığın arkası hafif koyulaşır; sis ve açık bulutta da okunur
-            if (left > 0.2f) { paint.color = fade(0xFF06101E.toInt(), 0.14f + 0.16f * day); area.set(150f, 64f, 750f, 282f); canvas.drawBitmap(glow, null, area, paint) }
+            if (left > 0.2f) { paint.color = fade(0xFF06101E.toInt(), 0.14f + 0.16f * day); area.set(230f, 62f, 620f, 222f); canvas.drawBitmap(glow, null, area, paint) }
             // Seçili uygulamanın rengi zemine yayılır
-            paint.color = fade(tint, 0.34f); area.set(-160f, 250f, 1120f, 800f); canvas.save(); canvas.clipRect(0f, 292f, 960f, 540f); canvas.drawBitmap(glow, null, area, paint); canvas.restore()
+            paint.color = fade(tint, 0.34f); area.set(-160f, 250f, 1120f, 800f); canvas.save(); canvas.clipRect(0f, 330f, 960f, 540f); canvas.drawBitmap(glow, null, area, paint); canvas.restore()
         }
         paint.color = Color.BLACK
         canvas.restore()
     }
 
     private fun drawFlag(c: Canvas, time: Long, day: Float) {
-        val x = Land.flag.x; val y = Land.flag.y; paint.color = mix(0xFF2A2F3A.toInt(), 0xFFB9C0C8.toInt(), day); c.drawRect(x - 0.35f, y - 13, x + 0.35f, y + 2, paint)
+        val x = Land.flag.x; val y = Land.flag.y; 
         path.reset(); path.moveTo(x, y - 13); for (i in 1..6) path.lineTo(x + i * 2f, y - 13 + 0.8f * sin(time / 210f + i * 0.9f) * i / 6); for (i in 6 downTo 0) path.lineTo(x + i * 2f, y - 5 + 0.8f * sin(time / 210f + i * 0.9f) * i / 6); path.close()
         paint.color = mix(0xFFA81722.toInt(), 0xFFE30A17.toInt(), day); c.drawPath(path, paint)
         val w = 0.35f * sin(time / 210f + 2.2f); paint.color = Color.WHITE; c.drawCircle(x + 4.4f, y - 9 + w, 1.9f, paint); paint.color = mix(0xFFA81722.toInt(), 0xFFE30A17.toInt(), day); c.drawCircle(x + 5f, y - 9 + w, 1.5f, paint); paint.color = Color.WHITE; c.drawCircle(x + 7.2f, y - 9 + w, 0.75f, paint); paint.color = Color.BLACK
+    }
+
+    /** Sudaki parıltılar ve fıskiyeden düşen damlalar; resmin kendisi durur, su hareket eder. */
+    private fun drawWater(c: Canvas, time: Long, day: Float, s: SkyState) {
+        paint.strokeCap = Paint.Cap.ROUND; val color = mix(0xFFFFD58A.toInt(), Color.WHITE, day)
+        for (g in 0..3) { var m = 0
+            for (i in g until 72 step 4) { val near = drops[i * 3 + 1]; val w = 2.5f + 6 * near; val x = drops[i * 3] * 960 + 5 * sin(time / 1900f + i); val y = Land.SHORE + 6 + near * 53
+                if (x > Land.x(900f) && x < Land.x(1325f) && y < Land.y(725f)) continue
+                lines[m++] = x - w; lines[m++] = y; lines[m++] = x + w; lines[m++] = y }
+            val a = max(0f, sin(time / 620f + g * 1.57f)); paint.color = fade(color, a * (0.20f + 0.25f * (1 - grey(s)))); paint.strokeWidth = 0.9f; c.drawLines(lines, 0, m, paint) }
+        var m = 0
+        for (i in 0 until 54) { val t = (drops[i * 3 + 2] + time / 1000f * (0.55f + 0.25f * drops[i * 3 + 1])) % 1f; val way = if (i % 2 == 0) 1 else -1; val k = drops[i * 3]
+            if (i < 18) { points[m++] = Land.x(1111 + way * t * (12 + 38 * k)); points[m++] = Land.y(384 + 30 * (1 - k) + 96 * t * t) } // vazonun tepesi
+            else { points[m++] = Land.x(1111 + way * (62 + t * (100 + 85 * k))); points[m++] = Land.y(604 - 62 * t * (1 - t) * 2 * k + 104 * t * t * t) } } // yan kavisler
+        paint.color = fade(mix(0xFFBFE2FF.toInt(), Color.WHITE, day), 0.85f); paint.strokeWidth = 1.25f; c.drawPoints(points, 0, m, paint); paint.color = Color.BLACK
     }
 
     private fun drawSmoke(c: Canvas, s: SkyState, time: Long, day: Float) {
@@ -293,7 +309,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
         if (s.sun.alt < -5) return
         val p = place(s.sun); val a = (0.04f + 0.96f * clear).coerceIn(0f, 1f); if (a < 0.2f) return; val warm = 1 - ramp(s.sun.alt, 1.0, 16.0)
         val color = mix(0xFFFFF3C4.toInt(), 0xFFFF9A4A.toInt(), warm); val beat = 1 + 0.03f * sin(time / 1400f)
-        halo(c, p.x, p.y, 190f * beat, color, 0.42f * a); halo(c, p.x, p.y, 86f * beat, color, 0.60f * a)
+        halo(c, p.x, p.y, 150f * beat, color, 0.42f * a); halo(c, p.x, p.y, 86f * beat, color, 0.60f * a)
         c.save(); c.rotate(time / 220f % 360, p.x, p.y); paint.color = fade(color, 0.60f * a); area.set(p.x - 128, p.y - 128, p.x + 128, p.y + 128); c.drawBitmap(rays, null, area, paint); c.restore()
         paint.color = fade(mix(0xFFFFFBEA.toInt(), 0xFFFFC07A.toInt(), warm), a); c.drawCircle(p.x, p.y, 23f, paint); paint.color = Color.BLACK
     }
@@ -312,7 +328,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
     private fun drawRain(c: Canvas, s: SkyState, time: Long) {
         val n = when (s.code) { 51, 53, 56, 61, 66, 80 -> 55; 65, 82, 95, 96, 99 -> 110; else -> 82 }; val slant = (s.wind * 0.5f).coerceAtMost(20f)
         for (i in 0 until n) {
-            val depth = 0.6f + drops[i * 3 + 2] * 0.7f; val t = (drops[i * 3 + 1] + time / 1000f * 1.35f * depth) % 1f; val y = -20 + t * 330; val x = (drops[i * 3] * 1000 + t * slant * 5) % 1000 - 20
+            val depth = 0.6f + drops[i * 3 + 2] * 0.7f; val t = (drops[i * 3 + 1] + time / 1000f * 1.35f * depth) % 1f; val y = -20 + t * 400; val x = (drops[i * 3] * 1000 + t * slant * 5) % 1000 - 20
             lines[i * 4] = x; lines[i * 4 + 1] = y; lines[i * 4 + 2] = x + slant * 0.35f * depth; lines[i * 4 + 3] = y + 21 * depth
         }
         paint.color = 0x96CFE2F7.toInt(); paint.strokeWidth = 1.3f; c.drawLines(lines, 0, n * 4, paint); paint.color = Color.BLACK
@@ -324,7 +340,7 @@ class Sky(context: Context, private val panorama: Boolean = false) : View(contex
             var m = 0
             for (i in g until n step 3) {
                 val t = (drops[i * 3 + 1] + time / 1000f * (0.055f + 0.035f * g) * (0.8f + 0.4f * drops[i * 3 + 2])) % 1f
-                points[m++] = (drops[i * 3] * 1000 + t * s.wind * 7 + 13 * sin(time / 1500f + i)) % 1000 - 20; points[m++] = -8 + t * 312
+                points[m++] = (drops[i * 3] * 1000 + t * s.wind * 7 + 13 * sin(time / 1500f + i)) % 1000 - 20; points[m++] = -8 + t * 374
             }
             paint.color = fade(Color.WHITE, 0.55f + 0.18f * g); paint.strokeWidth = 2.2f + g * 1.7f; c.drawPoints(points, 0, m, paint)
         }

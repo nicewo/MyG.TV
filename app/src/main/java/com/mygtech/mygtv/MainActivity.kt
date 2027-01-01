@@ -339,11 +339,13 @@ class MainActivity : Activity() {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
-        heroInfo = text("", 14f, MUTED).apply {
+        heroInfo = text("", 14f, Color.WHITE).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
         heroGreet = text("", 14f, 0xFFFFD79A.toInt(), bold = true).apply { setPadding(0, 0, 0, dp(4)); maxLines = 1 }
+        for (v in listOf(heroGreet, heroTitle, heroInfo)) v.setShadowLayer(12f, 0f, 2f, 0xE6000000.toInt())
+        words.translationY = -hero.dp(36).toFloat() // yazı çatıların üstünde, gökyüzünde durur
         words.addView(heroGreet)
         words.addView(heroTitle)
         words.addView(heroInfo)
@@ -361,7 +363,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
         }
-        section.addView(text(title, 15f, 0xFFD5DEEA.toInt(), bold = true).apply {
+        section.addView(text(title, 15f, Color.WHITE, bold = true).apply {
+            setShadowLayer(10f, 0f, 1f, 0xFF000000.toInt())
             setPadding(dp(EDGE), dp(4), 0, 0)
         })
         val row = Row(this)
