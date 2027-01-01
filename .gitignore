@@ -1,0 +1,12 @@
+# Raw ADB dumps can include device identifiers and are kept local.
+/work/
+**/build/
+/.gradle/
+/.idea/
+*.iml
+local.properties
+*.apk
+*.aab
+
+# Kişisel arka plan resmi: yalnızca yerelde durur.
+app/src/main/assets/wallpaper.webp

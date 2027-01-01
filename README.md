@@ -1,0 +1,47 @@
+# MYG TV
+
+Vestel Android TV (Android 14) için kumanda odaklı, hafif launcher. Saf Kotlin + Android View, harici kütüphane yok.
+
+## Özellikler
+- Odaktaki uygulamanın rengine bürünen arka plan ve büyük önizleme
+- Favoriler + tüm uygulamalar; basılı tut (veya MENU): favori ekle/çıkar, sırala, gizle, uygulama bilgisi
+- "İzlemeye devam et" ve "Öneriler" sıraları (uygulamaların Android TV veritabanına yazdıkları)
+- Zemin, seçili görselin baskın renginin koyu tonunu alır
+- Ekran koruyucu (öneri görselleri + saat), arama, PIN kilidi (uygulama: menüden; HDMI/üst düğme: basılı tut)
+- HDMI girişleri, ağ, ayarlar, saat/tarih
+
+## Derleme ve kurulum
+```
+./gradlew :app:assembleRelease
+adb connect TV_IP:5555
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+`main`'e gönderilen her değişiklik GitHub Actions'ta derlenip imzalanır ve Release olarak yayınlanır; uygulama yeni sürümü kendisi sorar. Yerel derleme debug anahtarıyla imzalanır, Release sürümünün üstüne kurulamaz.
+
+İlk açılışta TV listeleri iznini onaylayın (veya `adb shell pm grant com.mygtech.mygtv android.permission.READ_TV_LISTINGS`).
+
+## Varsayılan launcher yapma
+```
+adb shell pm disable-user --user 0 com.google.android.tvlauncher
+adb shell cmd package set-home-activity com.mygtech.mygtv/.MainActivity
+```
+**Stok launcher'a dönüş** (MYG TV'yi kaldırmadan önce de bunu çalıştırın):
+```
+adb shell pm enable com.google.android.tvlauncher
+```
+
+## Arka plan resmi
+`adb push wallpaper.webp /sdcard/Android/data/com.mygtech.mygtv/files/` (16:9), sonra uygulamayı yeniden açın. Güncellemede kaybolmaz. Sol üstte ekranın üçte biri boyutunda, kenarları zemine karışarak görünür. Dosya yoksa renkli arka plan kullanılır.
+
+## Ekran koruyucu
+```
+adb shell settings put secure screensaver_components com.mygtech.mygtv/.Saver
+adb shell settings put system screen_off_timeout 300000
+```
+Eski hâline dönüş: `com.google.android.backdrop/.Backdrop` ve `7200000`.
+
+## PIN kilidi
+Yalnızca launcher içinden açışı engeller; kumandadaki uygulama tuşları, sesli arama ve Ayarlar kilidi atlar.
+PIN unutulursa: `adb shell pm clear com.mygtech.mygtv` (favoriler de sıfırlanır).
+
+`docs/` altındaki dosyalar ilk analiz döneminden kalmadır (Compose planı artık geçerli değil).
