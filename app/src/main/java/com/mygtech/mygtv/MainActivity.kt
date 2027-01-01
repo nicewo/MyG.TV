@@ -2,6 +2,7 @@ package com.mygtech.mygtv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.SearchManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -72,6 +74,7 @@ class MainActivity : Activity() {
     private lateinit var heroArt: ImageView
     private lateinit var network: TextView
     private lateinit var sourceButton: SimgeDugme
+    private lateinit var searchBox: AramaKutusu
     private var menu: AcilirMenu? = null
     private lateinit var heroInfo: TextView
     private lateinit var shelves: Shelves
@@ -127,6 +130,7 @@ class MainActivity : Activity() {
     /** Bir uygulamadan dönünce "devam et" sırası güncellensin. */
     override fun onResume() {
         super.onResume()
+        searchBox.bosalt()
         sourceButton.visibility = if (hdmiInputs().isEmpty()) View.GONE else View.VISIBLE
         reloadFeed()
         sky.run(true)
@@ -225,13 +229,16 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (demoLeft > 0) demo(99)
         closeStage()
+        searchBox.bosalt()
         intent.getIntExtra("koruyucu", -1).takeIf { it in 0..4 }?.let { ui.postDelayed({ openStage(it) }, 300); return }
         intent.getIntExtra("gosteri", -1).takeIf { it >= 0 }?.let { demo(it); return }
         focusFirst()
     }
 
     @Deprecated("Ana ekranda geri tuşu bir yere gitmez")
-    override fun onBackPressed() = focusFirst()
+    override fun onBackPressed() {
+        if (!searchBox.geri()) focusFirst()
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val card = currentFocus as? AppCard
@@ -308,7 +315,11 @@ class MainActivity : Activity() {
         chip.id = View.generateViewId()
         chip.nextFocusLeftId = chip.id // en soldaki düğmeden "sol" aşağıdaki kartlara atlamasın
         bar.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = bar.dp(16) })
-        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        // Kalan boşluğun tamamı kutunun yeri: dar ekranda kutu daralır, öbürleri kırpılmaz.
+        searchBox = AramaKutusu(this, ::ara, ::focusFirst)
+        val searchSlot = FrameLayout(this)
+        searchSlot.addView(searchBox, FrameLayout.LayoutParams(WRAP_CONTENT, bar.dp(36), Gravity.END))
+        bar.addView(searchSlot, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = bar.dp(12); marginEnd = bar.dp(8) })
 
         fun dugme(simge: Simge, label: String, action: (View) -> Unit): SimgeDugme {
             lateinit var button: SimgeDugme
@@ -320,7 +331,6 @@ class MainActivity : Activity() {
 
         sourceButton = dugme(Simge.KAYNAK, "Kaynaklar") { openMenu(it, sourceRows()) }
         sourceButton.visibility = if (hdmiInputs().isEmpty()) View.GONE else View.VISIBLE
-        dugme(Simge.ARA, "Ara") { open(Intent("android.search.action.GLOBAL_SEARCH")) }
         dugme(Simge.AYARLAR, "Ayarlar") {
             openMenu(it, listOf(
                 MenuSatiri("Tüm ayarlar") { open(Intent(Settings.ACTION_SETTINGS)) },
@@ -338,6 +348,13 @@ class MainActivity : Activity() {
         clock.addView(clock("d MMMM EEEE", 12f, MUTED))
         bar.addView(clock)
         return bar
+    }
+
+    /** Boş metin sistem aramasını olduğu gibi açar. */
+    private fun ara(metin: String) {
+        val intent = Intent("android.search.action.GLOBAL_SEARCH")
+        if (metin.isNotEmpty()) intent.putExtra(SearchManager.QUERY, metin)
+        open(intent)
     }
 
     private fun buildHero(): View {
@@ -480,7 +497,7 @@ class MainActivity : Activity() {
         renderFeed()
 
         if (wanted == null) {
-            if ((currentFocus !is Pill && currentFocus !is SimgeDugme) || shown == null) focusFirst()
+            if ((currentFocus !is Pill && currentFocus !is SimgeDugme && currentFocus !is EditText) || shown == null) focusFirst()
         } else {
             (wantedRow?.let { find(it, wanted) } ?: find(allRow, wanted))?.requestFocus() ?: focusFirst()
         }
