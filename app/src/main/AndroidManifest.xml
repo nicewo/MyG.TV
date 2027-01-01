@@ -11,6 +11,9 @@
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.media.tv.TvInputService"/></intent>
+        <intent><action android:name="android.search.action.GLOBAL_SEARCH"/></intent>
+        <package android:name="com.google.android.youtube.tv"/>
+        <package android:name="com.mygtech.orbit"/>
     </queries>
     <application
         android:allowBackup="false"

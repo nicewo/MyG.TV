@@ -11,7 +11,8 @@ Vestel Android TV (Android 14) için kumanda odaklı, hafif launcher. Saf Kotlin
 - "İzlemeye devam et" ve "Öneriler" sıraları (uygulamaların Android TV veritabanına yazdıkları)
 - Zemin, seçili görselin baskın renginin koyu tonunu alır
 - Ekran koruyucu: canlı panorama, çini saat (laleler saniye, noktalar dakika, yapraklar saat), 24 saatlik hızlı gün, aile resimli çini tabak, dört mevsim; hava panelinden hemen gösterilebilir
-- Arama, PIN kilidi (uygulama: menüden; HDMI girişi: kaynak menüsünde basılı tut)
+- Arama: yazarken kutunun altında eşleşen uygulamalar (en çok 4; Türkçe harf farkı gözetilmez) ile "YouTube'da ara", "Orbit'te ara", "Tüm TV'de ara" satırları. Klavyede Ara: adı tam tutan uygulama, yoksa YouTube, o da yoksa sistem araması. Aranan metin saklanmaz
+- PIN kilidi (uygulama: menüden; HDMI girişi: kaynak menüsünde basılı tut)
 - Üst çubukta simgeler: Kaynak (HDMI girişleri, bağlı olanlar üstte), Ara, Dişli (tüm ayarlar, ağ ve Wi-Fi, güncelleme denetle · kurulu sürüm); saat/tarih
 
 ## Derleme ve kurulum

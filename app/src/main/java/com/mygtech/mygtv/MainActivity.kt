@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var sourceButton: SimgeDugme
     private lateinit var searchBox: AramaKutusu
     private var menu: AcilirMenu? = null
+    private lateinit var sonuclar: AramaSonuclari
     private lateinit var heroInfo: TextView
     private lateinit var shelves: Shelves
     private lateinit var favoritesRow: LinearLayout
@@ -112,6 +113,9 @@ class MainActivity : Activity() {
         HttpResponseCache.install(File(cacheDir, "http"), 20L * 1024 * 1024)
         window.setBackgroundDrawable(null) // Gökyüzü tüm ekranı boyuyor; çift çizim olmasın.
         setContentView(buildScreen())
+        sonuclar = AramaSonuclari(this, searchBox)
+        addContentView(sonuclar, android.view.ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(::aramaOdagi)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -139,7 +143,7 @@ class MainActivity : Activity() {
 
     /** Üstte başka uygulama varken gökyüzü durur, işlemci boşa çalışmaz. */
     override fun onPause() {
-        closeMenu(); closeStage(); sky.run(false); ui.removeCallbacks(minute)
+        closeMenu(); sonuclar.kapat(); closeStage(); sky.run(false); ui.removeCallbacks(minute)
         super.onPause()
     }
 
@@ -237,7 +241,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Ana ekranda geri tuşu bir yere gitmez")
     override fun onBackPressed() {
-        if (!searchBox.geri()) focusFirst()
+        if (sonuclar.hasFocus()) searchBox.odaklan() else if (!searchBox.geri()) focusFirst()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -316,7 +320,7 @@ class MainActivity : Activity() {
         chip.nextFocusLeftId = chip.id // en soldaki düğmeden "sol" aşağıdaki kartlara atlamasın
         bar.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = bar.dp(16) })
         // Kalan boşluğun tamamı kutunun yeri: dar ekranda kutu daralır, öbürleri kırpılmaz.
-        searchBox = AramaKutusu(this, ::ara, ::focusFirst)
+        searchBox = AramaKutusu(this, ::ara, { if (!sonuclar.odaklan()) focusFirst() }, ::sonuclariGoster)
         val searchSlot = FrameLayout(this)
         searchSlot.addView(searchBox, FrameLayout.LayoutParams(WRAP_CONTENT, bar.dp(36), Gravity.END))
         bar.addView(searchSlot, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = bar.dp(12); marginEnd = bar.dp(8) })
@@ -350,12 +354,58 @@ class MainActivity : Activity() {
         return bar
     }
 
-    /** Boş metin sistem aramasını olduğu gibi açar. */
+    /** Klavyede Ara: adı tam tutan uygulama, yoksa YouTube, o da yoksa sistem araması. Aranan metin saklanmaz. */
     private fun ara(metin: String) {
-        val intent = Intent("android.search.action.GLOBAL_SEARCH")
-        if (metin.isNotEmpty()) intent.putExtra(SearchManager.QUERY, metin)
-        open(intent)
+        sonuclar.kapat()
+        if (metin.isEmpty()) return open(sistemAramasi(metin))
+        val app = tamEslesen(aranabilir(), metin) { it.label }
+        if (app != null) return guard(app.pkg) { open(app.intent) }
+        val youtube = youtubeAramasi(metin)
+        if (acilabilir(youtube)) guard(YOUTUBE_PAKETI) { open(youtube) } else open(sistemAramasi(metin))
     }
+
+    /** Boş metin sistem aramasını olduğu gibi açar. */
+    private fun sistemAramasi(metin: String) = Intent("android.search.action.GLOBAL_SEARCH").apply {
+        if (metin.isNotEmpty()) putExtra(SearchManager.QUERY, metin)
+    }
+
+    private fun youtubeAramasi(metin: String) =
+        Intent(Intent.ACTION_VIEW, Uri.parse(youtubeAdresi(metin))).setPackage(YOUTUBE_PAKETI)
+
+    private fun orbitAramasi(metin: String) =
+        Intent(Intent.ACTION_VIEW, Uri.parse(googleAdresi(metin))).setPackage(ORBIT_PAKETI)
+
+    private fun acilabilir(intent: Intent) = intent.resolveActivity(packageManager) != null
+
+    private fun aranabilir(): List<App> {
+        val hidden = store.hidden
+        return apps.filter { it.pkg !in hidden && acilabilir(it.intent) }
+    }
+
+    private fun sonuclariGoster(metin: String) {
+        if (metin.isEmpty()) return sonuclar.kapat()
+        val satirlar = eslesenler(aranabilir(), metin, { it.label })
+            .map { app -> MenuSatiri(app.label) { guard(app.pkg) { open(app.intent) } } }
+            .toMutableList()
+        fun ekle(ad: String, intent: Intent, kilit: String?) {
+            if (!acilabilir(intent)) return
+            satirlar += MenuSatiri(ad) { if (kilit == null) open(intent) else guard(kilit) { open(intent) } }
+        }
+        ekle("YouTube'da ara", youtubeAramasi(metin), YOUTUBE_PAKETI)
+        ekle("Orbit'te ara", orbitAramasi(metin), ORBIT_PAKETI)
+        ekle("Tüm TV'de ara", sistemAramasi(metin), null)
+        sonuclar.goster(satirlar)
+    }
+
+    /** Liste, odak kutudan ve kendisinden çıkınca kapanır; kutuya dönünce yeniden açılır. */
+    private fun aramaOdagi(eski: View?, yeni: View?) {
+        if (yeni == null || icinde(yeni, sonuclar)) return
+        if (!icinde(yeni, searchBox)) sonuclar.kapat()
+        else if (!icinde(eski, searchBox) && !icinde(eski, sonuclar)) sonuclariGoster(searchBox.metin)
+    }
+
+    private fun icinde(view: View?, grup: View): Boolean =
+        generateSequence(view) { it.parent as? View }.any { it === grup }
 
     private fun buildHero(): View {
         val hero = LinearLayout(this).apply {
@@ -497,7 +547,7 @@ class MainActivity : Activity() {
         renderFeed()
 
         if (wanted == null) {
-            if ((currentFocus !is Pill && currentFocus !is SimgeDugme && currentFocus !is EditText) || shown == null) focusFirst()
+            if ((currentFocus !is Pill && currentFocus !is SimgeDugme && currentFocus !is EditText && !sonuclar.hasFocus()) || shown == null) focusFirst()
         } else {
             (wantedRow?.let { find(it, wanted) } ?: find(allRow, wanted))?.requestFocus() ?: focusFirst()
         }

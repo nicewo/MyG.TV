@@ -4,8 +4,15 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
+import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -21,8 +28,12 @@ import android.widget.LinearLayout
  * Üst çubuk arama kutusu: büyüteç ve yazı alanı tek parça. Tek odak durağı yazı alanıdır;
  * klavye yalnız OK ya da tıklamayla açılır.
  */
-class AramaKutusu(context: Context, private val ara: (String) -> Unit, private val asagi: () -> Unit) :
-    LinearLayout(context) {
+class AramaKutusu(
+    context: Context,
+    private val ara: (String) -> Unit,
+    private val asagi: () -> Unit,
+    private val degisti: (String) -> Unit,
+) : LinearLayout(context) {
     private val zemin = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0x33FFFFFF) }
     private val buyutec = Buyutec(context)
     private val yazi = EditText(context)
@@ -64,6 +75,11 @@ class AramaKutusu(context: Context, private val ara: (String) -> Unit, private v
                 true
             }
             setOnKeyListener { _, code, event -> tus(code, event) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) = degisti(metin)
+            })
         }
         addView(yazi, LayoutParams(0, MATCH_PARENT, 1f))
         setOnClickListener { yazi.requestFocus(); klavyeyiAc() } // büyütece ya da kenara tıklama
@@ -86,6 +102,12 @@ class AramaKutusu(context: Context, private val ara: (String) -> Unit, private v
         if (yazi.text.isEmpty()) return false
         yazi.text.clear()
         return true
+    }
+
+    val metin: String get() = yazi.text.toString().trim()
+
+    fun odaklan() {
+        yazi.requestFocus()
     }
 
     fun bosalt() {
@@ -115,7 +137,7 @@ class AramaKutusu(context: Context, private val ara: (String) -> Unit, private v
 
     private fun gonder() {
         klavyeyiKapat()
-        ara(yazi.text.toString().trim())
+        ara(metin)
     }
 
     private fun klavyeyiAc() {
@@ -137,6 +159,79 @@ class AramaKutusu(context: Context, private val ara: (String) -> Unit, private v
         override fun onCreateDrawableState(extraSpace: Int): IntArray {
             if (!odak) return super.onCreateDrawableState(extraSpace)
             return View.mergeDrawableStates(super.onCreateDrawableState(extraSpace + 1), intArrayOf(android.R.attr.state_focused))
+        }
+    }
+}
+
+/**
+ * Arama kutusunun altındaki sonuç listesi. Ayrı pencere değil, ekranın üstüne eklenen bir görünüm:
+ * açılınca odağı almaz, yazmaya devam edilir.
+ */
+class AramaSonuclari(context: Context, private val kutu: AramaKutusu) : LinearLayout(context) {
+    init {
+        orientation = VERTICAL
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xF2101725.toInt()) }
+        visibility = View.GONE
+    }
+
+    fun goster(satirlar: List<MenuSatiri>) {
+        if (satirlar.isEmpty()) return kapat()
+        removeAllViews()
+        for (satir in satirlar) addView(satirGorunumu(satir), LayoutParams(MATCH_PARENT, dp(40)))
+        for (i in 0 until childCount) getChildAt(i).id = View.generateViewId()
+        for (i in 0 until childCount) getChildAt(i).apply {
+            nextFocusUpId = getChildAt(maxOf(i - 1, 0)).id
+            nextFocusDownId = getChildAt(minOf(i + 1, childCount - 1)).id
+            nextFocusLeftId = id
+            nextFocusRightId = id
+        }
+        yerlestir()
+        visibility = View.VISIBLE
+    }
+
+    /** İlk satıra iner; liste kapalıysa false. */
+    fun odaklan(): Boolean = visibility == View.VISIBLE && getChildAt(0)?.requestFocus() == true
+
+    fun kapat() {
+        if (hasFocus()) kutu.odaklan()
+        visibility = View.GONE
+        removeAllViews()
+    }
+
+    /** Kutunun altında, sağ kenarları hizalı; en az 280dp. */
+    private fun yerlestir() {
+        val ust = parent as? View ?: return
+        val kutuYeri = IntArray(2).also(kutu::getLocationInWindow)
+        val ustYeri = IntArray(2).also(ust::getLocationInWindow)
+        val genislik = maxOf(kutu.width, dp(280))
+        layoutParams = FrameLayout.LayoutParams(genislik, WRAP_CONTENT).apply {
+            leftMargin = maxOf(kutuYeri[0] - ustYeri[0] + kutu.width - genislik, 0)
+            topMargin = kutuYeri[1] - ustYeri[1] + kutu.height + dp(6)
+        }
+    }
+
+    private fun satirGorunumu(satir: MenuSatiri) = TextView(context).apply {
+        text = satir.ad
+        textSize = 14f
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), 0, dp(14), 0)
+        isFocusable = true
+        isClickable = true
+        defaultFocusHighlightEnabled = false
+        val odakli = intArrayOf(android.R.attr.state_focused)
+        background = StateListDrawable().apply {
+            addState(odakli, GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.WHITE) })
+        }
+        setTextColor(ColorStateList(arrayOf(odakli, intArrayOf()), intArrayOf(0xFF070A11.toInt(), 0xFFD5DEEA.toInt())))
+        setOnClickListener { this@AramaSonuclari.kapat(); satir.sec() }
+        // İlk satırda yukarı kutuya döner.
+        setOnKeyListener { v, code, event ->
+            if (code != KeyEvent.KEYCODE_DPAD_UP || this@AramaSonuclari.indexOfChild(v) != 0) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_DOWN) kutu.odaklan()
+            true
         }
     }
 }
