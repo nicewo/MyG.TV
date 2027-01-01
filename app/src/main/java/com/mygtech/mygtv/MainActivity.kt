@@ -159,7 +159,7 @@ class MainActivity : Activity() {
         backdrop.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         root.addView(backdrop, screen.widthPixels / 4, screen.heightPixels / 4)
         // Kişisel resim sol üste yerleşir: APK dışında durur, güncellemede kaybolmaz. Yerel derlemede assets da olur.
-        val picture = getExternalFilesDir(null)?.let { BitmapFactory.decodeFile(File(it, "wallpaper.webp").path) }
+        val picture = BitmapFactory.decodeFile(personalPicture().path)
             ?: runCatching { assets.open("wallpaper.webp").use(BitmapFactory::decodeStream) }.getOrNull()
         if (picture != null) {
             val width = screen.widthPixels / 3
@@ -191,6 +191,14 @@ class MainActivity : Activity() {
         shelves.addView(list, MATCH_PARENT, WRAP_CONTENT)
         column.addView(shelves, LinearLayout.LayoutParams(MATCH_PARENT, root.dp(262)))
         return root
+    }
+
+    /** adb ile bırakılan resmi bir kez uygulamanın kendi alanına alır; bazı TV'lerde ortak depolama bağlı değildir. */
+    private fun personalPicture(): File {
+        val kept = File(filesDir, "wallpaper.webp")
+        val dropped = File("/data/local/tmp/mygtv-resim.webp")
+        runCatching { if (dropped.canRead() && dropped.lastModified() > kept.lastModified()) dropped.copyTo(kept, overwrite = true) }
+        return kept
     }
 
     /** Resmi küçültür ve dört kenarını saydama doğru eritir. */

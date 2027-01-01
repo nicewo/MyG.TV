@@ -31,7 +31,7 @@ adb shell pm enable com.google.android.tvlauncher
 ```
 
 ## Arka plan resmi
-`adb push wallpaper.webp /sdcard/Android/data/com.mygtech.mygtv/files/` (16:9), sonra uygulamayı yeniden açın. Güncellemede kaybolmaz. Sol üstte ekranın üçte biri boyutunda, kenarları zemine karışarak görünür. Dosya yoksa renkli arka plan kullanılır.
+`adb push wallpaper.webp /data/local/tmp/mygtv-resim.webp` ve `adb shell chmod 644 /data/local/tmp/mygtv-resim.webp` (16:9), sonra uygulamayı yeniden açın. Güncellemede kaybolmaz. Sol üstte ekranın üçte biri boyutunda, kenarları zemine karışarak görünür. Dosya yoksa renkli arka plan kullanılır.
 
 ## Ekran koruyucu
 ```

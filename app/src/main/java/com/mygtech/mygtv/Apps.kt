@@ -21,6 +21,7 @@ class Store(context: Context) {
 
     private val defaults = listOf(
         "com.google.android.youtube.tv",
+        "com.mygtech.orbit",
         "com.netflix.ninja",
         "com.disney.disneyplus",
         "com.amazon.amazonvideo.livingroom",
