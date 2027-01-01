@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var sky: Sky
     private lateinit var chip: WeatherChip
     private lateinit var heroGreet: TextView
+    private lateinit var sayac: SayacView
     private val weather by lazy { WeatherSource(applicationContext) }
     private val ui = Handler(Looper.getMainLooper())
     private var demoLeft = 0
@@ -184,16 +185,20 @@ class MainActivity : Activity() {
             Triple("Dolunay", doubleArrayOf(-35.0, 90.0), intArrayOf(0, 5)), Triple("Karlı gece", doubleArrayOf(-30.0, 90.0), intArrayOf(71, 70)),
             Triple("İlkbahar", doubleArrayOf(34.0, 30.0), intArrayOf(1, 22)), Triple("Yaz akşamı", doubleArrayOf(-20.0, 90.0), intArrayOf(0, 5)),
             Triple("Sonbahar", doubleArrayOf(16.0, 52.0), intArrayOf(2, 35)), Triple("Kış", doubleArrayOf(24.0, 24.0), intArrayOf(75, 80)),
-            Triple("Kutlama gecesi", doubleArrayOf(-40.0, 90.0), intArrayOf(0, 5)), Triple("Ramazan", doubleArrayOf(-5.0, 75.0), intArrayOf(1, 15)), Triple("Kandil gecesi", doubleArrayOf(-30.0, 90.0), intArrayOf(0, 5)))
+            Triple("Kutlama gecesi", doubleArrayOf(-40.0, 90.0), intArrayOf(0, 5)), Triple("Ramazan", doubleArrayOf(-5.0, 75.0), intArrayOf(1, 15)), Triple("Sahur", doubleArrayOf(-26.0, 90.0), intArrayOf(0, 5)), Triple("Kandil gecesi", doubleArrayOf(-30.0, 90.0), intArrayOf(0, 5)))
         ui.removeCallbacksAndMessages("demo")
-        if (step >= scenes.size) { demoLeft = 0; shown?.let { shown = null; showHero(it) }; applySky(); return }
+        if (step >= scenes.size) { demoLeft = 0; sayac.fake = null; shown?.let { shown = null; showHero(it) }; applySky(); return }
         demoLeft = scenes.size - step
-        val (name, sun, air) = scenes[step]
+        val (name, sun, air) = scenes[step]; val now = System.currentTimeMillis()
         sky.show(SkyState(Body(sun[0], sun[1]), Body(if (sun[0] < -10) 42.0 else -20.0, 25.0), 0.47, air[0], air[1], 14f, name == "Kutlama gecesi",
-            when (name) { "İlkbahar" -> SPRING; "Yaz akşamı", "Güneşli" -> SUMMER; "Sonbahar" -> AUTUMN; "Kış", "Karlı", "Karlı gece" -> WINTER; else -> seasonNow() }, mahya = when (name) { "Ramazan" -> "HOŞ GELDİN RAMAZAN"; "Kandil gecesi" -> "HAYIRLI KANDİLLER"; else -> null },
-            iftar = if (name == "Ramazan") System.currentTimeMillis() + 2500 else 0))
+            when (name) { "İlkbahar" -> SPRING; "Yaz akşamı", "Güneşli" -> SUMMER; "Sonbahar" -> AUTUMN; "Kış", "Karlı", "Karlı gece" -> WINTER; else -> seasonNow() }, mahya = when (name) { "Ramazan" -> "HOŞ GELDİN RAMAZAN"; "Sahur" -> "ORUÇ TUT SIHHAT BUL"; "Kandil gecesi" -> "HAYIRLI KANDİLLER"; else -> null },
+            iftar = if (name == "Ramazan") now + 8000 else 0))
+        sayac.covered = false
+        sayac.fake = when (name) {
+            "Ramazan" -> Din.Sayim("İFTARA", "İftar 18:34  ·  1. gün", now - 12 * 3600_000L, now + 8000, next = Din.Sayim("HAYIRLI İFTARLAR", "İftar 18:34  ·  1. gün", 0, 1, true))
+            "Sahur" -> Din.Sayim("SAHURUN BİTMESİNE", "İmsak 06:29  ·  2. gün", now - 11 * 3600_000L, now + 42 * 60_000L + 17_000); else -> null }
         heroGreet.text = "Gökyüzü gösterisi"; heroTitle.text = name; heroInfo.text = "${step + 1} / ${scenes.size}"
-        ui.postAtTime({ demo(step + 1) }, "demo", android.os.SystemClock.uptimeMillis() + 7000)
+        ui.postAtTime({ demo(step + 1) }, "demo", android.os.SystemClock.uptimeMillis() + if (name == "Ramazan") 20_000 else 7000)
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = reloadFeed()
@@ -251,6 +256,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL // kayan sıralar üst alana taşmasın diye kırpılır
         }
         root.addView(column, MATCH_PARENT, MATCH_PARENT)
+        sayac = SayacView(this) { weather.city }
+        root.addView(sayac, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = root.dp(78); rightMargin = root.dp(EDGE) })
 
         column.addView(buildTopBar(), LinearLayout.LayoutParams(MATCH_PARENT, root.dp(76)))
         val hero = buildHero()
@@ -529,7 +536,7 @@ class MainActivity : Activity() {
             }
         }
         // Uygulamada manzara açık kalır; büyük görsel yalnız film ve video kartlarında çıkar
-        heroArt.animate().cancel()
+        heroArt.animate().cancel(); sayac.covered = card !is AppCard
         if (card is AppCard) { heroArt.animate().alpha(0f).translationX(heroArt.dp(24).toFloat()).setDuration(220).start(); return }
         heroArt.setImageBitmap(card.art)
         heroArt.alpha = 0f

@@ -23,10 +23,18 @@ class DinTest {
     @Test fun gunler() {
         assertEquals("Miraç Kandiliniz mübarek olsun", at("2027-01-04T20:00:00").text); assertEquals("HAYIRLI KANDİLLER", at("2027-01-05T01:00:00").mahya); assertNull(at("2027-01-05T20:00:00").mahya)
         assertEquals("Yarın Miraç Kandili", at("2027-01-03T12:00:00").text); assertEquals("Ramazan'a 3 gün", at("2027-02-05T12:00:00").text)
-        assertEquals("HOŞ GELDİN RAMAZAN", at("2027-02-07T21:00:00").mahya); assertTrue(at("2027-02-10T12:00:00").text!!.startsWith("İftara 6 sa"))
+        assertEquals("HOŞ GELDİN RAMAZAN", at("2027-02-07T21:00:00").mahya); assertEquals("Hayırlı Ramazanlar  ·  3. gün", at("2027-02-10T12:00:00").text)
         assertEquals("KADİR GECESİ", at("2027-03-05T22:00:00").mahya); assertEquals("Ramazan Bayramınız mübarek olsun", at("2027-03-09T10:00:00").text)
         assertNull(at("2027-03-08T21:00:00").mahya); assertEquals("İYİ BAYRAMLAR", at("2027-03-09T21:00:00").mahya); assertFalse(at("2027-01-04T20:00:00").fireworks)
         assertNull(at("2027-07-20T12:00:00").text); assertEquals("Mutlu yıllar", at("2027-01-01T12:00:00").text); assertEquals("Hayırlı iftarlar", at("2027-02-10T18:50:00").text)
+    }
+    @Test fun geriSayim() {
+        fun s(t: String) = Din.sayim(ms(t), kutahya)
+        assertNull(s("2027-02-07T12:00:00")); assertNull(s("2027-01-01T12:00:00")); assertNull(Din.sayim(ms("2027-02-10T12:00:00"), null))
+        assertEquals("İmsak 06:29  ·  1. gün", s("2027-02-07T21:00:00")!!.note); assertEquals("SAHURUN BİTMESİNE", s("2027-02-08T03:00:00")!!.title)
+        assertEquals("İFTARA", s("2027-02-08T12:00:00")!!.title); assertTrue(s("2027-02-08T18:40:00")!!.done)
+        assertEquals("İmsak 06:28  ·  2. gün", s("2027-02-08T22:00:00")!!.note); assertNull(s("2027-03-08T22:00:00")); assertNull(s("2027-03-09T12:00:00"))
+        for (h in listOf("2027-02-08T03:00:00", "2027-02-08T12:00:00", "2027-02-08T22:00:00")) { val x = s(h)!!; assertTrue(h, ms(h) in x.start..x.target && x.target - x.start < 14 * 3600_000L) }
     }
     @Test fun mahyaHarfleri() { for (t in listOf("HOŞ GELDİN RAMAZAN", "ELVEDA RAMAZAN", "ON BİR AYIN SULTANI", "ORUÇ TUT SIHHAT BUL", "HAYIRLI RAMAZANLAR", "HAYIRLI KANDİLLER", "KADİR GECESİ", "İYİ BAYRAMLAR"))
         assertTrue(t, Mahya.dots(t).first.size > t.count { it != ' ' } * 14 && Mahya.dots(t).second < 115) }

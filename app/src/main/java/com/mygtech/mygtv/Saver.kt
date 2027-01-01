@@ -45,6 +45,7 @@ class Stage(context: Context) : FrameLayout(context) {
     private val note = text(15f, 0xFFFFE0A8.toInt(), "sans-serif-medium")
     private val words = LinearLayout(context)
     private val weather = WeatherSource(context.applicationContext)
+    private val sayac = SayacView(context) { weather.city }
     private val picture by lazy { BitmapFactory.decodeFile(File(context.filesDir, "wallpaper.webp").path) }
     private val tr = Locale.forLanguageTag("tr-TR")
     private val hm = SimpleDateFormat("HH:mm", tr)
@@ -62,6 +63,7 @@ class Stage(context: Context) : FrameLayout(context) {
         words.addView(big, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)) // yazı uzayınca kesilmesin
         for (v in listOf(small, note)) words.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         addView(words, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(56), dp(44), 0, 0) })
+        addView(sayac, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, android.view.Gravity.TOP or android.view.Gravity.END).apply { setMargins(0, dp(40), dp(56), 0) })
     }
 
     private fun text(size: Float, color: Int, font: String) = TextView(context).apply {
@@ -82,6 +84,7 @@ class Stage(context: Context) : FrameLayout(context) {
         note.text = listOfNotNull(Din.at(now.time, weather.city).text, city, w?.let { "${it.temp}°  ${weatherName(it.code, it.day)}" }).joinToString("   ·   ")
         // Aynı yerde duran yazı panelde iz bırakmasın
         words.translationX = (0..sky.dp(22)).random().toFloat(); words.translationY = (0..sky.dp(12)).random().toFloat()
+        sayac.translationX = -words.translationX; sayac.translationY = words.translationY
         sky.show(liveSky(weather))
     }
 

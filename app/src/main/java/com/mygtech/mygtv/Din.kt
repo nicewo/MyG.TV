@@ -56,21 +56,43 @@ object Din {
     /** İmsak: güneş ufkun 18 derece altında. Geç göstermemek için bir dakika pay bırakılır. */
     fun imsak(day: LocalDate, lat: Double, lon: Double) = (floor(cross(day, lat, lon, -18.0, false) / 60_000.0).toLong() - 1) * 60_000L
 
-    private fun left(ms: Long): String { val m = ceil(ms / 60_000.0).toInt(); return if (m >= 60) "${m / 60} sa ${m % 60} dk" else "$m dk" }
+/** Geri sayım: [start] başladığı, [target] bittiği an. [done] vakit girdi demektir. */
+    class Sayim(val title: String, val note: String, val start: Long, val target: Long, val done: Boolean = false, private val next: Sayim? = null) {
+        fun at(now: Long): Sayim = if (now >= target && next != null) next else this
+    }
+
+    private fun inTurkey(c: City?) = c?.takeIf { it.lat in 35.5..42.5 && it.lon in 25.5..45.0 } // vakitler yalnız Türkiye için
+
+    private fun toImsak(from: Long, day: LocalDate, n: Int, c: City): Sayim { val t = imsak(day, c.lat, c.lon); return Sayim("SAHURUN BİTMESİNE", "İmsak ${clock(t)}  ·  $n. gün", from, t) }
+
+    fun sayim(now: Long, city: City?): Sayim? {
+        val c = inTurkey(city) ?: return null; val today = date(now)
+        val r = ramazan.firstOrNull { !today.isBefore(it.first.minusDays(1)) && today.isBefore(it.first.plusDays(it.days.toLong())) } ?: return null
+        val n = r.day(today); val evening = iftar(today, c.lat, c.lon)
+        if (n == null) return if (now >= evening) toImsak(evening, today.plusDays(1), 1, c) else null // ilk sahurun gecesi
+        val morning = imsak(today, c.lat, c.lon)
+        return when {
+            now < morning -> toImsak(iftar(today.minusDays(1), c.lat, c.lon), today, n, c)
+            now < evening -> Sayim("İFTARA", "İftar ${clock(evening)}  ·  $n. gün", morning, evening)
+            now < evening + 30 * 60_000L -> Sayim("HAYIRLI İFTARLAR", "İftar ${clock(evening)}  ·  $n. gün", morning, evening, true)
+            n < r.days -> toImsak(evening, today.plusDays(1), n + 1, c)
+            else -> null // son iftardan sonra bayram gecesi
+        }
+    }
 
     fun at(now: Long, city: City?): Gun {
         val today = date(now); val hour = Instant.ofEpochMilli(now).atZone(zone).hour
         val special = list.filter { !today.isBefore(it.from) && today.isBefore(it.from.plusDays(it.days.toLong())) }
-        val here = city?.takeIf { it.lat in 35.5..42.5 && it.lon in 25.5..45.0 } // vakitler yalnız Türkiye için
+        val here = inTurkey(city)
         val texts = ArrayList<String>(); var mahya: String? = null; var iftar = 0L
         val evening = if (hour < 6) today.minusDays(1) else today // gece yarısından sonra da aynı gecedir
         for (r in ramazan) {
             val day = r.day(today)
             if (day != null) {
                 if (here != null) {
-                    iftar = iftar(today, here.lat, here.lon); val imsak = imsak(today, here.lat, here.lon)
-                    texts += when { now < imsak -> "İmsaka ${left(imsak - now)}  ·  ${clock(imsak)}"; now < iftar -> "İftara ${left(iftar - now)}  ·  ${clock(iftar)}"; now < iftar + 3600_000L -> "Hayırlı iftarlar"; else -> "Hayırlı Ramazanlar  ·  $day. gün" }
-                } else texts += "Hayırlı Ramazanlar  ·  $day. gün"
+                    iftar = iftar(today, here.lat, here.lon)
+                }
+                texts += if (iftar > 0 && now in iftar until iftar + 3600_000L) "Hayırlı iftarlar" else "Hayırlı Ramazanlar  ·  $day. gün"
             } else if (today == r.first.minusDays(1) && hour >= 17) texts += "Hayırlı Ramazanlar, bu gece ilk sahur"
             val night = r.day(evening) ?: if (evening == r.first.minusDays(1)) 0 else null
             if (night != null && night < r.days) mahya = when { night <= 5 -> "HOŞ GELDİN RAMAZAN"; night >= r.days - 4 -> "ELVEDA RAMAZAN"; night % 3 == 0 -> "ON BİR AYIN SULTANI"; night % 3 == 1 -> "ORUÇ TUT SIHHAT BUL"; else -> "HAYIRLI RAMAZANLAR" }
