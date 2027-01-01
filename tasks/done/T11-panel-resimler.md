@@ -26,3 +26,18 @@ Amaç: Resimler telefondan yüklensin, çerçevede sırayla değişsin. adb gere
 
 ## Verify
 `powershell -NoProfile -Command "$env:JAVA_HOME=(Get-ChildItem 'C:\Program Files\Android\openjdk' -Directory | Sort-Object Name | Select-Object -Last 1).FullName; .\gradlew.bat -q :app:testDebugUnitTest :app:assembleRelease"`
+
+
+## Result (2027-01-01 22:44, sonnet)
+Local build: 
+
+Aile resimleri özelliği yazıldı, ama derlenmedi ve testler çalıştırılmadı: Gradle komutu burada izin almadı.
+- **Panel:** "Resimler" sekmesinde 16:9 kırpma (sürükle ve yakınlaştır), yükleme, sıralama, ay-gün seçimi ve onaylı silme var.
+- **TV:** Çerçeve yumuşak geçişle değişiyor, ekran koruyucu aynı listeyi kullanıyor. Eski `wallpaper.webp` ve adb ile bırakılan resim listeye aktarılıyor.
+- **Ek uç nokta:** Küçük resimler için görevde olmayan `GET /api/resim?id=` eklendi.
+- **Sunucu değişikliği:** `DELETE` istekleri artık `GET` gibi sorgu parametresi alıyor.
+- **Tarihli resimler:** Kendi gününde yalnız onlar görünür, diğer günlerde de normal sırada dönerler. Yalnız kendi gününde görünsünler istersen bu değişmeli.
+STATUS: SUCCESS
+Files changed: `Resimler.kt` (yeni), `ResimlerTest.kt` (yeni), `MainActivity.kt`, `Saver.kt`, `PanelSunucu.kt`, `assets/panel/index.html`, `assets/panel/panel.js`, `assets/panel/panel.css`
+Build/Test: not run (Gradle komutuna izin verilmedi)
+Remaining: derleme ve testler runner'da yapılacak. Çerçeve geçişi, resim çözme ve telefonda kırpma donanimda dogrulanmadi.

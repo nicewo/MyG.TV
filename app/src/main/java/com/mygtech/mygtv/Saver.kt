@@ -1,7 +1,6 @@
 package com.mygtech.mygtv
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
@@ -15,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.MonthDay
 import java.util.Date
 import java.util.Locale
 
@@ -47,7 +47,8 @@ class Stage(context: Context) : FrameLayout(context) {
     private val words = LinearLayout(context)
     private val weather = WeatherSource(context.applicationContext)
     private val sayac = SayacView(context) { weather.city }
-    private val picture by lazy { BitmapFactory.decodeFile(File(context.filesDir, "wallpaper.webp").path) }
+    private val resimler = Resimler.ac(context.applicationContext)
+    private var resimNo = 0
     private val tr = Locale.forLanguageTag("tr-TR")
     private val hm = SimpleDateFormat("HH:mm", tr)
     private val date = SimpleDateFormat("d MMMM EEEE", tr)
@@ -95,10 +96,20 @@ class Stage(context: Context) : FrameLayout(context) {
             0 -> { panorama(); live = true; sky.fadeMs = 2500f; showNow(); next(120_000) }
             1 -> { plate(null); next(75_000) }
             2 -> { panorama(); day() }
-            3 -> if (picture == null) play(4) else { plate(picture); live = true; showNow(); next(60_000) }
+            3 -> {
+                val picture = picture()
+                if (picture == null) play(4) else { plate(picture); live = true; showNow(); next(60_000) }
+            }
             4 -> { panorama(); seasons() }
         }
     }
+
+    /** Her turda listedeki sıradaki resim. */
+    private fun picture() = runCatching {
+        resimler.aktar(File(context.filesDir, "wallpaper.webp"), File("/data/local/tmp/mygtv-resim.webp"))
+        val liste = resimler.secim(MonthDay.now())
+        if (liste.isEmpty()) null else resimCoz(resimler.dosya(liste[resimNo++ % liste.size].id).readBytes(), 960, 540)
+    }.getOrNull()
 
     private fun next(after: Long) { ui.postDelayed({ play(act + 1) }, after) }
 

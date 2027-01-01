@@ -347,6 +347,8 @@ async function sekmeYukle() {
       sehirYaz(sehir.ad);
     } else if (sekme === 'uygulamalar') {
       uygulamaCiz(await api('GET', '/api/uygulamalar'));
+    } else if (sekme === 'resimler') {
+      fotoCiz(await api('GET', '/api/resimler'));
     }
   } catch (e) {
     durum(e.message, true);
@@ -357,7 +359,7 @@ for (const b of document.querySelectorAll('nav [data-sekme]')) {
   b.addEventListener('click', () => {
     sekme = b.dataset.sekme;
     for (const d of document.querySelectorAll('nav [data-sekme]')) d.classList.toggle('secili', d === b);
-    for (const ad of ['gunler', 'ekran', 'uygulamalar']) $(ad).hidden = ad !== sekme;
+    for (const ad of ['gunler', 'ekran', 'uygulamalar', 'resimler']) $(ad).hidden = ad !== sekme;
     durum('');
     if (!$('icerik').hidden) sekmeYukle();
   });
@@ -513,6 +515,154 @@ function uygulamaCiz({ uygulamalar, favoriler }) {
     return uygulamaSatiri(u, [favori, gizle]);
   }));
 }
+
+/* Resimler */
+const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const kucukler = new Map(); // id -> blob adresi sözü
+
+function fotoKucuk(id) {
+  if (!kucukler.has(id)) {
+    const soz = resimSirasi.then(async () => {
+      const yanit = await fetch('/api/resim?id=' + encodeURIComponent(id), { headers: { 'X-Anahtar': anahtar }, signal: AbortSignal.timeout?.(8000) });
+      if (!yanit.ok) throw new Error('resim yok');
+      return URL.createObjectURL(await yanit.blob());
+    });
+    resimSirasi = soz.catch(() => { kucukler.delete(id); });
+    kucukler.set(id, soz);
+  }
+  return kucukler.get(id);
+}
+
+async function fotoIslem(yontem, yol, govde) {
+  if (mesgul) return false;
+  mesgul = true;
+  durum('Kaydediliyor…');
+  try {
+    fotoCiz(await api(yontem, yol, govde));
+    durum("TV'ye kaydedildi");
+    return true;
+  } catch (e) {
+    durum(e.message, true);
+    return false;
+  } finally {
+    mesgul = false;
+  }
+}
+
+function secim(ad, ilk, secenekler, deger) {
+  const s = ogesi('select');
+  s.setAttribute('aria-label', ad);
+  s.append(new Option(ilk, ''), ...secenekler.map((metin, i) => new Option(metin, String(i + 1).padStart(2, '0'))));
+  s.value = deger;
+  return s;
+}
+
+function fotoCiz(resimListesi) {
+  const sirala = yeni => fotoIslem('PUT', '/api/resim-sira', JSON.stringify(yeni));
+  $('r-liste').replaceChildren(...resimListesi.map((r, i) => {
+    const li = ogesi('li', undefined, 'uygulama');
+    const img = ogesi('img');
+    img.alt = 'Resim ' + (i + 1);
+    fotoKucuk(r.id).then(adres => { img.src = adres; }, () => {});
+    const tasi = (metin, ad, yon) => {
+      const b = dugme(metin, () => {
+        const yeni = resimListesi.slice();
+        [yeni[i], yeni[i + yon]] = [yeni[i + yon], yeni[i]];
+        sirala(yeni);
+      });
+      b.setAttribute('aria-label', ad);
+      b.disabled = !resimListesi[i + yon];
+      return b;
+    };
+    const [ay, gun] = r.gun ? r.gun.split('-') : ['', ''];
+    const gunSec = secim('Gün', 'Gün', Array.from({ length: 31 }, (_, n) => String(n + 1)), gun);
+    const aySec = secim('Ay', 'Ay', AYLAR, ay);
+    const tarih = () => {
+      if (!gunSec.value !== !aySec.value) return; // ikisi de seçilmeli ya da ikisi de boş olmalı
+      const yeniGunu = gunSec.value ? aySec.value + '-' + gunSec.value : null;
+      sirala(resimListesi.map(x => (x.id === r.id ? { id: x.id, gun: yeniGunu } : x)));
+    };
+    gunSec.addEventListener('change', tarih);
+    aySec.addEventListener('change', tarih);
+    const sil = dugme('Sil', () => {
+      if (confirm('Bu resim silinsin mi?')) fotoIslem('DELETE', '/api/resim?id=' + encodeURIComponent(r.id));
+    });
+    li.append(img, gunSec, aySec, tasi('↑', 'Yukarı taşı', -1), tasi('↓', 'Aşağı taşı', 1), sil);
+    return li;
+  }));
+}
+
+/* 16:9 kırpma: tuvalden yeniden üretilen dosyada konum gibi EXIF bilgisi kalmaz. */
+let foto = null; // seçilen resim
+let kayma = { x: 0, y: 0 }; // kırpılan alanın merkezi (resim pikseli)
+let tutulan = null;
+
+function kirpim() {
+  const yakin = Number($('r-yakin').value);
+  const en = Math.min(foto.naturalWidth, foto.naturalHeight * 16 / 9) / yakin;
+  const boy = en * 9 / 16;
+  kayma.x = Math.min(Math.max(kayma.x, en / 2), foto.naturalWidth - en / 2);
+  kayma.y = Math.min(Math.max(kayma.y, boy / 2), foto.naturalHeight - boy / 2);
+  return [kayma.x - en / 2, kayma.y - boy / 2, en, boy];
+}
+
+function fotoCizKirpim() {
+  const t = $('r-tuval');
+  t.getContext('2d').drawImage(foto, ...kirpim(), 0, 0, t.width, t.height);
+}
+
+function kirpmaKapat() {
+  foto = null;
+  $('kirpma').hidden = true;
+  $('r-dosya').value = '';
+}
+
+$('r-dosya').addEventListener('change', () => {
+  const dosya = $('r-dosya').files[0];
+  if (!dosya) return;
+  const adres = URL.createObjectURL(dosya);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(adres);
+    foto = img;
+    kayma = { x: img.naturalWidth / 2, y: img.naturalHeight / 2 };
+    $('r-yakin').value = 1;
+    $('kirpma').hidden = false;
+    durum('');
+    fotoCizKirpim();
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(adres);
+    kirpmaKapat();
+    durum('Dosya bir resim değil.', true);
+  };
+  img.src = adres;
+});
+$('r-yakin').addEventListener('input', () => { if (foto) fotoCizKirpim(); });
+$('r-tuval').addEventListener('pointerdown', o => { tutulan = { x: o.clientX, y: o.clientY }; $('r-tuval').setPointerCapture(o.pointerId); });
+$('r-tuval').addEventListener('pointerup', () => { tutulan = null; });
+$('r-tuval').addEventListener('pointercancel', () => { tutulan = null; });
+$('r-tuval').addEventListener('pointermove', o => {
+  if (!tutulan || !foto) return;
+  const oran = kirpim()[2] / $('r-tuval').clientWidth;
+  kayma.x -= (o.clientX - tutulan.x) * oran;
+  kayma.y -= (o.clientY - tutulan.y) * oran;
+  tutulan = { x: o.clientX, y: o.clientY };
+  fotoCizKirpim();
+});
+$('r-vazgec').addEventListener('click', kirpmaKapat);
+$('r-yukle').addEventListener('click', () => {
+  if (!foto) return;
+  const alan = kirpim();
+  const t = document.createElement('canvas');
+  t.width = Math.max(1, Math.round(Math.min(1920, alan[2])));
+  t.height = Math.max(1, Math.round(t.width * 9 / 16));
+  t.getContext('2d').drawImage(foto, ...alan, 0, 0, t.width, t.height);
+  t.toBlob(async veri => {
+    if (!veri) return durum('Resim hazırlanamadı.', true);
+    if (await fotoIslem('POST', '/api/resim', veri)) kirpmaKapat();
+  }, 'image/jpeg', 0.88);
+});
 
 $('yeniden').addEventListener('click', yukle);
 // Yeni QR aynı sekmede açılırsa yalnız # sonrası değişir.

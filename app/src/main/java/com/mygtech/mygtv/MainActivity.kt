@@ -9,8 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.text.TextUtils
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -39,6 +37,7 @@ import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import java.time.MonthDay
 import java.util.Calendar
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -66,9 +65,14 @@ class MainActivity : Activity() {
     private val weather by lazy { WeatherSource(applicationContext) }
     private val ui = Handler(Looper.getMainLooper())
     private var demoLeft = 0
+    private val resimler by lazy { Resimler.ac(applicationContext) }
+    private lateinit var cerceve: CerceveGorunumu
+    private var resimVar = false
+    private var gosterilen: String? = null // yalnızca worker iş parçacığında
     private val minute = object : Runnable {
         override fun run() {
             if (demoLeft == 0) refreshSky()
+            resmiGuncelle()
             Guncelleyici.denetle(this@MainActivity) { stage == null && hasWindowFocus() }
             ui.postDelayed(this, 60_000)
         }
@@ -173,6 +177,7 @@ class MainActivity : Activity() {
         runOnUiThread {
             if (!isDestroyed) {
                 frameChanged(ayar.cerceve)
+                resmiGuncelle()
                 applySky()
                 reloadFeed()
             }
@@ -278,17 +283,12 @@ class MainActivity : Activity() {
         sky = Sky(this)
         val screen = resources.displayMetrics
         root.addView(sky, MATCH_PARENT, MATCH_PARENT)
-        // Kişisel resim sol üste yerleşir: APK dışında durur, güncellemede kaybolmaz. Yerel derlemede assets da olur.
-        val picture = BitmapFactory.decodeFile(personalPicture().path)
-            ?: runCatching { assets.open("wallpaper.webp").use(BitmapFactory::decodeStream) }.getOrNull()
-        val photo = picture?.let {
-            val width = root.dp(258)
-            val height = width * it.height / it.width
-            ImageView(this).apply {
-                setImageBitmap(Bitmap.createScaledBitmap(it, width, height, true)); roundClip(18); elevation = dp(10).toFloat()
-                foreground = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(2), 0x66FFFFFF) }
-                root.addView(this, FrameLayout.LayoutParams(width, height).apply { leftMargin = root.dp(EDGE); topMargin = root.dp(92) })
-            }
+        // Aile resimleri sol üste yerleşir: APK dışında durur, güncellemede kaybolmaz.
+        val width = root.dp(258)
+        cerceve = CerceveGorunumu(this, width).apply {
+            roundClip(18); elevation = dp(10).toFloat(); visibility = View.GONE
+            foreground = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(2), 0x66FFFFFF) }
+            root.addView(this, FrameLayout.LayoutParams(width, width * 9 / 16).apply { leftMargin = root.dp(EDGE); topMargin = root.dp(92) })
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL // kayan sıralar üst alana taşmasın diye kırpılır
@@ -301,22 +301,20 @@ class MainActivity : Activity() {
         val hero = buildHero()
         column.addView(hero, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        if (photo != null) {
-            val left = hero.paddingLeft; val top = hero.paddingTop; val right = hero.paddingRight; val bottom = hero.paddingBottom
-            val titleSize = heroTitle.textSize
-            frameChanged = { on ->
-                photo.visibility = if (on) View.VISIBLE else View.GONE
-                sky.left = if (on) 0.38f else 0.05f
-                // Sol üçte bir resme ait: başlık resim ile önizleme kutusu arasına gelir.
-                if (on) {
-                    hero.setPadding(root.dp(EDGE + 258 + 28), 0, root.dp(EDGE), 0)
-                    heroTitle.textSize = 26f
-                } else {
-                    hero.setPadding(left, top, right, bottom)
-                    heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, titleSize)
-                }
+        val left = hero.paddingLeft; val top = hero.paddingTop; val right = hero.paddingRight; val bottom = hero.paddingBottom
+        val titleSize = heroTitle.textSize
+        frameChanged = { ayarAcik ->
+            val on = ayarAcik && resimVar
+            cerceve.visibility = if (on) View.VISIBLE else View.GONE
+            sky.left = if (on) 0.38f else 0.05f
+            // Sol üçte bir resme ait: başlık resim ile önizleme kutusu arasına gelir.
+            if (on) {
+                hero.setPadding(root.dp(EDGE + 258 + 28), 0, root.dp(EDGE), 0)
+                heroTitle.textSize = 26f
+            } else {
+                hero.setPadding(left, top, right, bottom)
+                heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, titleSize)
             }
-            frameChanged(Ayarlar.oku(this).cerceve)
         }
         shelves = Shelves(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -330,12 +328,28 @@ class MainActivity : Activity() {
         return root
     }
 
-    /** adb ile bırakılan resmi bir kez uygulamanın kendi alanına alır; bazı TV'lerde ortak depolama bağlı değildir. */
-    private fun personalPicture(): File {
-        val kept = File(filesDir, "wallpaper.webp")
-        val dropped = File("/data/local/tmp/mygtv-resim.webp")
-        runCatching { if (dropped.canRead() && dropped.lastModified() > kept.lastModified()) dropped.copyTo(kept, overwrite = true) }
-        return kept
+    /** Sırası gelen resmi çerçeveye koyar; değişmediyse dokunmaz. Yerel derlemede liste boşsa assets resmi kullanılır. */
+    private fun resmiGuncelle() {
+        if (isDestroyed) return
+        worker.execute {
+            // adb ile bırakılan resim de listeye girer; bazı TV'lerde ortak depolama bağlı değildir.
+            runCatching { resimler.aktar(File(filesDir, "wallpaper.webp"), File("/data/local/tmp/mygtv-resim.webp")) }
+            val sirada = Resimler.sirada(resimler.secim(MonthDay.now()), System.currentTimeMillis(), Ayarlar.oku(this).resimDk)
+            val dosya = sirada?.let { runCatching { resimler.dosya(it.id) }.getOrNull() }
+            val anahtar = dosya?.let { "${it.name}:${it.lastModified()}" } ?: ""
+            if (anahtar == gosterilen) return@execute
+            gosterilen = anahtar
+            val resim = runCatching {
+                resimCoz(if (dosya != null) dosya.readBytes() else assets.open("wallpaper.webp").use { it.readBytes() }, 960, 540)
+            }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                cerceve.goster(resim)
+                resim?.let { sky.tint(accentOf(it)) }
+                resimVar = resim != null
+                frameChanged(Ayarlar.oku(this).cerceve)
+            }
+        }
     }
 
     private fun buildTopBar(): View {
@@ -465,6 +479,7 @@ class MainActivity : Activity() {
                 }
             },
         ),
+        resimler = ResimKaynagi(resimler, ::kucukResim) { runOnUiThread { resmiGuncelle() } },
         sehir = SehirKaynagi(
             simdiki = { anaIsParcaciginda { weather.city } },
             ara = weather::ara,

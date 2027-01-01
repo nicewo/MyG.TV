@@ -41,6 +41,8 @@ input[type=checkbox].anahtar { width: 52px; height: 30px; }
 #oneriler li { border-top: 1px solid var(--cizgi); padding-top: 8px; margin-top: 8px; }
 
 #ekran h2 { margin-top: 8px; }
+#r-tuval { display: block; width: 100%; margin-bottom: 8px; border-radius: 8px; touch-action: none; cursor: move; }
+select { font: inherit; color: var(--yazi); background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 8px; min-height: 44px; }
 .uygulama { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--cizgi); padding: 8px 0; }
 .uygulama img { width: 96px; height: 54px; border-radius: 6px; background: var(--zemin); }
 .uygulama strong { flex: 1; min-width: 120px; overflow-wrap: anywhere; }

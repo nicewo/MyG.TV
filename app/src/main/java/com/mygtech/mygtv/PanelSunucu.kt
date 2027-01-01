@@ -32,7 +32,7 @@ class Yanit(val kod: Int, val govde: ByteArray, val tur: String = JSON_TURU) {
 
 /**
  * Bir istek işleyicisi. [sinir] gövdenin en büyük boyutudur; [isle] IllegalArgumentException atarsa 400 döner.
- * GET isteğinde [isle] gövde yerine `?` sonrasındaki sorguyu alır.
+ * GET ve DELETE isteğinde [isle] gövde yerine `?` sonrasındaki sorguyu alır.
  */
 class Yol(val yontem: String, val yol: String, val sinir: Int = PanelSunucu.GOVDE_SINIRI, val isle: (ByteArray) -> Yanit)
 
@@ -171,7 +171,7 @@ class PanelSunucu(
             okunan += n
         }
         return try {
-            hedef.isle(if (yontem == "GET") ilk[1].substringAfter('?', "").toByteArray() else govde)
+            hedef.isle(if (yontem == "GET" || yontem == "DELETE")ilk[1].substringAfter('?', "").toByteArray() else govde)
         } catch (e: IllegalArgumentException) {
             Yanit.hata(400, e.message ?: "Geçersiz veri")
         } catch (e: Exception) {
@@ -283,7 +283,8 @@ fun panelYollari(
     oner: (Int) -> List<OzelGun> = { Gunler.oner(it) },
     uygulamalar: UygulamaKaynagi? = null,
     sehir: SehirKaynagi? = null,
-): List<Yol> = uygulamalar?.let(::uygulamaYollari).orEmpty() + sehir?.let(::sehirYollari).orEmpty() + listOf(
+    resimler: ResimKaynagi? = null,
+): List<Yol> = uygulamalar?.let(::uygulamaYollari).orEmpty() + sehir?.let(::sehirYollari).orEmpty() + resimler?.let(::resimYollari).orEmpty() + listOf(
     Yol("GET", "/") { Yanit(200, dosya("index.html"), "text/html; charset=utf-8") },
     Yol("GET", "/panel.css") { Yanit(200, dosya("panel.css"), "text/css; charset=utf-8") },
     Yol("GET", "/panel.js") { Yanit(200, dosya("panel.js"), "text/javascript; charset=utf-8") },
@@ -300,6 +301,33 @@ fun panelYollari(
         Yanit.json(ayarOku().json())
     },
 )
+
+/** [kucuk] dosyadan panel için küçük resim üretir; [degisti] liste değişince sunucu iş parçacığından çağrılır. */
+class ResimKaynagi(val depo: Resimler, val kucuk: (java.io.File) -> ByteArray?, val degisti: () -> Unit = {})
+
+private fun resimYollari(k: ResimKaynagi): List<Yol> {
+    fun liste(): Yanit {
+        k.degisti()
+        return Yanit.json(k.depo.json())
+    }
+    return listOf(
+        Yol("GET", "/api/resimler") { Yanit.json(k.depo.json()) },
+        Yol("GET", "/api/resim") { k.kucuk(k.depo.dosya(sorgu(it, "id")))?.let { r -> Yanit(200, r, "image/webp") } ?: Yanit.hata(404, "Bulunamadı") },
+        Yol("POST", "/api/resim", Resimler.GOVDE_SINIRI) { k.depo.ekle(it); liste() },
+        Yol("DELETE", "/api/resim") { k.depo.sil(sorgu(it, "id")); liste() },
+        Yol("PUT", "/api/resim-sira") {
+            val yeni = requireNotNull(runCatching {
+                val dizi = JSONArray(it.toString(Charsets.UTF_8))
+                (0 until dizi.length()).map { i ->
+                    val o = dizi.getJSONObject(i)
+                    Resim(o.getString("id"), if (o.isNull("gun")) null else o.getString("gun"))
+                }
+            }.getOrNull()) { "Bozuk JSON: resim listesi bekleniyor" }
+            k.depo.sirala(yeni)
+            liste()
+        },
+    )
+}
 
 private fun uygulamaYollari(k: UygulamaKaynagi) = listOf(
     Yol("GET", "/api/uygulamalar") { Yanit.json(uygulamaJson(k.oku())) },
