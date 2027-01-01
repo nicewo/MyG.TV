@@ -10,3 +10,4 @@ local.properties
 
 # Kişisel arka plan resmi: yalnızca yerelde durur.
 app/src/main/assets/wallpaper.webp
+logs/
