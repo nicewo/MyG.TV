@@ -129,6 +129,7 @@ class MainActivity : Activity() {
         }
         network.text = "●  Bağlantı yok"
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+        Ayarlar.dinle(settingsChanged)
         reload()
     }
 
@@ -159,7 +160,20 @@ class MainActivity : Activity() {
         val city = weather.city; val w = weather.now
         sky.show(liveSky(weather))
         chip.show(w, city?.name)
-        heroGreet.text = Din.at(System.currentTimeMillis(), city).text ?: when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..10 -> "Günaydın"; in 11..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler" }
+        heroGreet.text = Din.at(System.currentTimeMillis(), city).text ?: Ayarlar.oku(this).karsilama(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+    }
+
+    private var frameChanged: (Boolean) -> Unit = {}
+
+    /** Ayar değişince yeniden başlatmadan uygular; havai fişek, mahya ve sayaç çizilirken okunur. */
+    private val settingsChanged: (Ayarlar) -> Unit = { ayar ->
+        runOnUiThread {
+            if (!isDestroyed) {
+                frameChanged(ayar.cerceve)
+                applySky()
+                reloadFeed()
+            }
+        }
     }
 
     private fun weatherClicked() {
@@ -219,6 +233,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) = reloadFeed()
 
     override fun onDestroy() {
+        Ayarlar.birak(settingsChanged)
         closeMenu()
         images.close()
         weather.close()
@@ -262,14 +277,14 @@ class MainActivity : Activity() {
         // Kişisel resim sol üste yerleşir: APK dışında durur, güncellemede kaybolmaz. Yerel derlemede assets da olur.
         val picture = BitmapFactory.decodeFile(personalPicture().path)
             ?: runCatching { assets.open("wallpaper.webp").use(BitmapFactory::decodeStream) }.getOrNull()
-        if (picture != null) {
-            sky.left = 0.38f
+        val photo = picture?.let {
             val width = root.dp(258)
-            val height = width * picture.height / picture.width
-            root.addView(ImageView(this).apply {
-                setImageBitmap(Bitmap.createScaledBitmap(picture, width, height, true)); roundClip(18); elevation = dp(10).toFloat()
+            val height = width * it.height / it.width
+            ImageView(this).apply {
+                setImageBitmap(Bitmap.createScaledBitmap(it, width, height, true)); roundClip(18); elevation = dp(10).toFloat()
                 foreground = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(2), 0x66FFFFFF) }
-            }, FrameLayout.LayoutParams(width, height).apply { leftMargin = root.dp(EDGE); topMargin = root.dp(92) })
+                root.addView(this, FrameLayout.LayoutParams(width, height).apply { leftMargin = root.dp(EDGE); topMargin = root.dp(92) })
+            }
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL // kayan sıralar üst alana taşmasın diye kırpılır
@@ -282,10 +297,22 @@ class MainActivity : Activity() {
         val hero = buildHero()
         column.addView(hero, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        if (picture != null) {
-            // Sol üçte bir resme ait: başlık resim ile önizleme kutusu arasına gelir.
-            hero.setPadding(root.dp(EDGE + 258 + 28), 0, root.dp(EDGE), 0)
-            heroTitle.textSize = 26f
+        if (photo != null) {
+            val left = hero.paddingLeft; val top = hero.paddingTop; val right = hero.paddingRight; val bottom = hero.paddingBottom
+            val titleSize = heroTitle.textSize
+            frameChanged = { on ->
+                photo.visibility = if (on) View.VISIBLE else View.GONE
+                sky.left = if (on) 0.38f else 0.05f
+                // Sol üçte bir resme ait: başlık resim ile önizleme kutusu arasına gelir.
+                if (on) {
+                    hero.setPadding(root.dp(EDGE + 258 + 28), 0, root.dp(EDGE), 0)
+                    heroTitle.textSize = 26f
+                } else {
+                    hero.setPadding(left, top, right, bottom)
+                    heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, titleSize)
+                }
+            }
+            frameChanged(Ayarlar.oku(this).cerceve)
         }
         shelves = Shelves(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -559,8 +586,9 @@ class MainActivity : Activity() {
         val focused = currentFocus as? ProgramCard
         val row = focused?.parent as? LinearLayout
         val visible = apps.map { it.pkg }.toSet() - store.hidden
-        fillPrograms(watchRow, feed.watchNext.filter { it.pkg in visible })
-        fillPrograms(suggestRow, feed.suggestions.filter { it.pkg in visible })
+        val ayar = Ayarlar.oku(this)
+        fillPrograms(watchRow, if (ayar.devam) feed.watchNext.filter { it.pkg in visible } else emptyList())
+        fillPrograms(suggestRow, if (ayar.oneriler) feed.suggestions.filter { it.pkg in visible } else emptyList())
         if (focused != null && row != null) find(row, focused.key)?.requestFocus() ?: focusFirst()
     }
 

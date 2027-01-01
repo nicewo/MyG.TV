@@ -26,7 +26,7 @@ class SayacView(context: Context, private val city: () -> City?) : View(context)
 
     private fun refresh() {
         now = fake?.at(System.currentTimeMillis()) ?: Din.sayim(System.currentTimeMillis(), city())
-        val want = if (now == null || covered) INVISIBLE else VISIBLE
+        val want = if (now == null || covered || !Ayarlar.oku(context).sayac) INVISIBLE else VISIBLE
         if (visibility != want) visibility = want
         if (want == VISIBLE) invalidate()
     }

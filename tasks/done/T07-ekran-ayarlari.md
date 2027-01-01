@@ -24,3 +24,17 @@ Amaç: Karşılama yazıları ve ekran öğeleri tek ayar nesnesinden gelsin.
 
 ## Verify
 `powershell -NoProfile -Command "$env:JAVA_HOME=(Get-ChildItem 'C:\Program Files\Android\openjdk' -Directory | Sort-Object Name | Select-Object -Last 1).FullName; .\gradlew.bat -q :app:testDebugUnitTest :app:assembleRelease"`
+
+
+## Result (2027-01-01 22:34, sonnet)
+Local build: 
+
+Kod tamamlandı, ancak derleme ve testleri çalıştıramadım: iki komut denemesi de izne takıldı. Kabul testleri `AyarlarTest.kt` içinde yazılı, henüz koşulmadı.
+- **Resim değişme süresi:** `resimDk` yalnız saklanıyor (varsayılan 30, sınır 1-1440); şu an tek resim olduğu için onu kullanan bir yer yok.
+- **Resim çerçevesi:** anahtar yalnız ana ekrandaki resmi gizliyor; ekran koruyucudaki resimli çini tabak etkilenmiyor.
+- **Havai fişek ve mahya:** kapalıyken gökyüzü gösterisinde (demo) de çizilmiyor.
+- **Ek dosya:** iftar sayacı anahtarı için görev dosyasında adı geçmeyen `Sayac.kt` de değişti.
+STATUS: SUCCESS
+Files changed: `Ayarlar.kt` (yeni), `AyarlarTest.kt` (yeni), `MainActivity.kt`, `Sky.kt`, `Sayac.kt`
+Build/Test: not run (komuta izin verilmedi)
+Remaining: derleme ve testler koşulmalı; `resimDk` henüz kullanılmıyor; ekrandaki davranış donanimda dogrulanmadi
