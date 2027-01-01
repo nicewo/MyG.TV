@@ -130,7 +130,7 @@ object Din {
             if (night != null && night < r.days) mahya = when { night <= 5 -> "HOŞ GELDİN RAMAZAN"; night >= r.days - 4 -> "ELVEDA RAMAZAN"; night % 3 == 0 -> "ON BİR AYIN SULTANI"; night % 3 == 1 -> "ORUÇ TUT SIHHAT BUL"; else -> "HAYIRLI RAMAZANLAR" }
         }
         all.firstOrNull { it.gun.mahya != null && it.covers(evening) }?.let { mahya = it.gun.mahya }
-        special.forEach { if (it.gun.yazi.isNotBlank()) texts += it.gun.yazi }
+        special.forEach { if (it.gun.yazi.isNotBlank()) texts += Gunler.yazi(it.gun, it.from.year) }
         // Birden çok mesaj varsa dakikada bir sırayla görünür
         val text = if (texts.isEmpty()) soon(today, all) else texts[((now / 60_000) % texts.size).toInt()]
         return Gun(text, mahya, special.any { it.gun.fisek }, iftar)
@@ -166,6 +166,9 @@ object Mahya {
         'T' to "11111,00100,00100,00100,00100,00100,00100", 'U' to "10001,10001,10001,10001,10001,10001,01110", 'V' to "10001,10001,10001,10001,10001,01010,00100",
         'Y' to "10001,10001,01010,00100,00100,00100,00100", 'Z' to "11111,00001,00010,00100,01000,10000,11111")
     private val base = mapOf('Ç' to 'C', 'Ş' to 'S', 'İ' to 'I', 'Ü' to 'U')
+
+    /** Yazı tipinde bulunmayan karakterler. */
+    fun uymayan(text: String): String = text.filter { it != ' ' && (base[it] ?: it) !in font }
 
     /** [x0, y0, x1, y1, ...] ve sütun sayısı. */
     fun dots(text: String): Pair<FloatArray, Int> {

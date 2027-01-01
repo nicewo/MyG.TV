@@ -1,0 +1,46 @@
+:root { --zemin: #16181d; --kart: #21242c; --cizgi: #353a46; --yazi: #e8ebf0; --soluk: #9aa3b2; --mavi: #1E90FF; --turuncu: #FF7A1A; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 1000px; padding: 12px; background: var(--zemin); color: var(--yazi); font: 16px/1.4 sans-serif; }
+h1 { margin: 4px 0 8px; font-size: 22px; color: var(--mavi); }
+h2 { margin: 0 0 8px; font-size: 17px; }
+nav { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 12px; border-bottom: 1px solid var(--cizgi); }
+nav button { border: 0; border-radius: 0; background: none; }
+nav .secili { border-bottom: 3px solid var(--turuncu); }
+button, input { font: inherit; color: var(--yazi); background: var(--zemin); border: 1px solid var(--cizgi); border-radius: 8px; padding: 10px 12px; min-height: 44px; }
+button { background: var(--kart); cursor: pointer; }
+button.ana { background: var(--mavi); border-color: var(--mavi); color: #fff; }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 2px solid var(--turuncu); }
+#durum { position: sticky; top: 0; z-index: 1; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--mavi); color: #fff; }
+#durum.hata { background: var(--turuncu); color: #16181d; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.sutun { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+ul { list-style: none; margin: 0; padding: 0; }
+.kart { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 10px; padding: 12px; }
+.dugmeler { display: flex; flex-wrap: wrap; gap: 8px; }
+label { display: block; margin-bottom: 8px; color: var(--soluk); }
+label input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; }
+label.satir { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--yazi); }
+input[type=checkbox] { width: 22px; height: 22px; min-height: 0; accent-color: var(--mavi); }
+#oneri-yil { width: 100px; }
+small { display: block; margin: -4px 0 10px; color: var(--soluk); }
+.hata, small.hata { color: var(--turuncu); }
+.uyari { color: var(--turuncu); }
+.ust { display: flex; justify-content: space-between; gap: 8px; align-items: start; overflow-wrap: anywhere; }
+.alt { color: var(--soluk); margin: 2px 0 8px; }
+.etiket { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--turuncu); border-radius: 6px; color: var(--turuncu); font-size: 12px; }
+li.kapali .ust strong { color: var(--soluk); }
+.anahtar { appearance: none; flex: none; position: relative; width: 52px; height: 30px; min-height: 0; padding: 0; border-radius: 15px; background: var(--cizgi); cursor: pointer; }
+input[type=checkbox].anahtar { width: 52px; height: 30px; }
+.anahtar::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
+.anahtar:checked { background: var(--mavi); }
+.anahtar:checked::after { left: 25px; }
+#oneriler li { border-top: 1px solid var(--cizgi); padding-top: 8px; margin-top: 8px; }
+
+@media (min-width: 800px) {
+  main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  #liste { grid-column: 1; grid-row: 1 / span 2; }
+  main > div { grid-column: 2; grid-row: 1; }
+  main > section { grid-column: 2; grid-row: 2; }
+}

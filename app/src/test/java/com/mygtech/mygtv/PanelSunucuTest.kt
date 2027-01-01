@@ -14,7 +14,8 @@ class PanelSunucuTest {
     private var ayar = Ayarlar(sabah = "Merhaba")
     private var gunler = emptyList<OzelGun>()
     private val adres = InetAddress.getByName("127.0.0.1")
-    private val yollar = panelYollari({ "panel".toByteArray() }, { gunler }, { gunler = it; true }, { ayar }, { ayar = it })
+    private val oneri = OzelGun("mirac-2029-12", "Miraç Kandili", Tur.KANDIL, 12, 3, 2029, 1, "Miraç Kandiliniz mübarek olsun", null, false, acik = false, tahmini = true)
+    private val yollar = panelYollari({ "panel".toByteArray() }, { gunler }, { gunler = it; true }, { ayar }, { ayar = it }, { listOf(oneri) })
     private val sunucu = PanelSunucu(adres, yollar, portlar = 0..0)
 
     @After fun kapat() = sunucu.close()
@@ -30,6 +31,27 @@ class PanelSunucuTest {
     }
 
     private fun kod(yanit: String) = yanit.substringAfter(' ').take(3).toInt()
+
+    @Test fun oneriOnaylaninciGorunur() {
+        val yanit = istek("GET", "/api/oneri?yil=2029")
+        assertEquals(200, kod(yanit))
+        assertEquals(listOf(oneri), Gunler.coz(yanit.substringAfter("\r\n\r\n")))
+        assertTrue(gunler.isEmpty()) // öneri istemek kayıt oluşturmaz
+        assertEquals(400, kod(istek("GET", "/api/oneri?yil=2028")))
+        assertEquals(400, kod(istek("GET", "/api/oneri")))
+        val onayli = oneri.copy(acik = true, tahmini = false)
+        assertEquals(200, kod(istek("PUT", "/api/gunler", Gunler.json(listOf(onayli)))))
+        assertEquals(listOf(onayli), gunler)
+        val an = java.time.LocalDateTime.parse("2029-12-03T12:00:00").atZone(Din.zone).toInstant().toEpochMilli()
+        try {
+            Din.yukle(listOf(oneri))
+            assertEquals(null, Din.at(an, null).text)
+            Din.yukle(gunler)
+            assertEquals(oneri.yazi, Din.at(an, null).text)
+        } finally {
+            Din.yukle(emptyList())
+        }
+    }
 
     @Test fun anahtarsiz401() {
         assertEquals(401, kod(istek("GET", "/api/ayarlar", anahtar = null)))

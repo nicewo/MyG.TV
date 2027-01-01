@@ -424,7 +424,7 @@ class MainActivity : Activity() {
 
     /** Sunucu iş parçacığından çağrılır; kayıt ve ekran güncellemesi ana iş parçacığında yapılır. */
     private fun yollar() = panelYollari(
-        sayfa = { assets.open("panel/index.html").use { it.readBytes() } },
+        dosya = { ad -> assets.open("panel/$ad").use { it.readBytes() } },
         gunlerOku = { Gunler.birlesik(Din.hazir, Gunler.oku(filesDir)) },
         gunlerYaz = { liste ->
             anaIsParcaciginda {

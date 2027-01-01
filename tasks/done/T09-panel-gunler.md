@@ -25,3 +25,18 @@ Amaç: Telefonda rahat kullanılan panel; özel gün ekle, değiştir, kapat.
 
 ## Verify
 `powershell -NoProfile -Command "$env:JAVA_HOME=(Get-ChildItem 'C:\Program Files\Android\openjdk' -Directory | Sort-Object Name | Select-Object -Last 1).FullName; .\gradlew.bat -q :app:testDebugUnitTest :app:assembleRelease"`
+
+
+## Result (2027-01-01 22:39, sonnet)
+Local build: 
+
+Panelin "Özel günler" sekmesi yazıldı. Derleme ve testler izin gerektirdiği için çalıştırılamadı; panel tarayıcıda ve TV'de de denenmedi (donanimda dogrulanmadi).
+Görevdeki dosya listesinin dışına çıktığım yerler:
+- **`{n}` hesabı:** kayda doğum ya da evlilik yılını tutan `bas` alanı eklendi. Yazıya yerleştirme için `Din.kt` değişti.
+- **Dosya sunumu:** panel dosyalarının okunması için `MainActivity.kt` içinde bir satır değişti.
+- **Yeni API yolu:** "Hazır hâline döndür" için `GET /api/hazir` eklendi.
+- **Mahya harfleri:** panelde uyarı veriliyor, TV tarafında da uymayan kayıt reddediliyor. `Ğ`, `Ö`, `F`, `J`, `P` ve rakamlar yazı tipinde yok.
+STATUS: SUCCESS
+Files changed: app/src/main/assets/panel/index.html, panel.css, panel.js; PanelSunucu.kt, Gunler.kt, Din.kt, MainActivity.kt; PanelSunucuTest.kt, GunlerTest.kt
+Build/Test: not run
+Remaining: derleme/test çalıştırılmalı; panel telefonda ve TV'de denenmedi (donanimda dogrulanmadi); kullanıcının eklediği günü silme yok, yalnız kapatılabiliyor (görevde istenmemişti)

@@ -16,10 +16,14 @@ import java.time.temporal.TemporalAdjusters
 
 enum class Tur { KANDIL, BAYRAM, AREFE, ANMA, RAMAZAN, MILLI, AILE }
 
-/** [yil] null ise her yıl yinelenir. [tahmini] olan kayıt kullanıcı onaylayana kadar ekranda görünmez. */
+/**
+ * [yil] null ise her yıl yinelenir. [tahmini] olan kayıt kullanıcı onaylayana kadar ekranda görünmez.
+ * [bas] doğum ya da evlilik yılıdır; [yazi] içindeki `{n}` bununla hesaplanır.
+ */
 data class OzelGun(
     val id: String, val ad: String, val tur: Tur, val ay: Int, val gun: Int, val yil: Int?, val sure: Int,
     val yazi: String, val mahya: String?, val fisek: Boolean, val acik: Boolean = true, val tahmini: Boolean = false,
+    val bas: Int? = null,
 ) {
     /** Başlangıç günleri: tarihli kayıtta tek gün, yinelenende [yillar] içindekiler (29 Şubat yalnız artık yılda). */
     fun tarihler(yillar: IntRange): List<LocalDate> =
@@ -33,9 +37,20 @@ object Gunler {
 
     fun gecerli(g: OzelGun): Boolean =
         g.id.isNotBlank() && g.id.length <= 64 && g.ad.isNotBlank() && g.ad.length <= 40 && g.yazi.length <= 80 &&
-            (g.mahya == null || g.mahya.length <= 40) && g.sure in 1..30 &&
+            (g.mahya == null || g.mahya.length <= 40 && Mahya.uymayan(g.mahya).isEmpty()) && g.sure in 1..30 &&
+            (g.bas == null && "{n}" !in g.yazi || g.bas != null && g.bas in 1900..2200) &&
             (g.yil == null || g.yil in 1900..2200) && (g.tur != Tur.RAMAZAN || g.yil != null) &&
             runCatching { LocalDate.of(g.yil ?: 2000, g.ay, g.gun) }.isSuccess // yinelenende 29 Şubat geçerli
+
+    /** Ekran yazısı; `{n}` yerine [yil] yılında dolan yaş ya da yıl sayısı gelir. */
+    fun yazi(g: OzelGun, yil: Int): String = g.bas?.let { g.yazi.replace("{n}", (yil - it).toString()) } ?: g.yazi
+
+    /** `yil=2029` sorgusundaki yıl; yalnız hazır listenin bitişinden sonrası önerilir. */
+    fun oneriYili(sorgu: String): Int {
+        val ilk = Din.hazir.maxOf { it.yil ?: 0 } + 1
+        val yil = sorgu.split('&').firstOrNull { it.startsWith("yil=") }?.substring(4)?.toIntOrNull()
+        return requireNotNull(yil?.takeIf { it in ilk..2200 }) { "Yıl $ilk ile 2200 arasında olmalı" }
+    }
 
     /** Hazır listenin üstüne kullanıcı kayıtları: aynı id değiştirir, yeni id eklenir. */
     fun birlesik(hazir: List<OzelGun>, kullanici: List<OzelGun>): List<OzelGun> {
@@ -52,6 +67,7 @@ object Gunler {
                 .put("fisek", g.fisek).put("acik", g.acik).put("tahmini", g.tahmini)
             g.yil?.let { o.put("yil", it) }
             g.mahya?.let { o.put("mahya", it) }
+            g.bas?.let { o.put("bas", it) }
             a.put(o)
         }
     }.toString()
@@ -66,7 +82,7 @@ object Gunler {
                     o.getString("id"), o.getString("ad"), Tur.valueOf(o.getString("tur").uppercase(java.util.Locale.ROOT)),
                     o.getInt("ay"), o.getInt("gun"), if (o.isNull("yil")) null else o.getInt("yil"), o.getInt("sure"),
                     o.getString("yazi"), if (o.isNull("mahya")) null else o.getString("mahya"), o.getBoolean("fisek"),
-                    o.optBoolean("acik", true), o.optBoolean("tahmini", false),
+                    o.optBoolean("acik", true), o.optBoolean("tahmini", false), if (o.isNull("bas")) null else o.getInt("bas"),
                 )
             }.getOrNull()?.takeIf(::gecerli)
         }.take(EN_COK)

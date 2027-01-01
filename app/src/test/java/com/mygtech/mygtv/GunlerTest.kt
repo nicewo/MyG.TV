@@ -36,6 +36,21 @@ class GunlerTest {
         assertEquals(Din.hazir.size, Din.hazir.map { it.id }.toSet().size)
     }
 
+    @Test fun yasHesabi() {
+        val g = dogum.copy(yazi = "{n}. yaşın kutlu olsun", bas = 1990)
+        assertEquals(listOf(g), Gunler.coz(Gunler.json(listOf(g))))
+        Din.yukle(listOf(g))
+        assertEquals("37. yaşın kutlu olsun", at("2027-03-20T12:00:00").text)
+        assertEquals("38. yaşın kutlu olsun", at("2028-03-20T12:00:00").text)
+        assertFalse(Gunler.gecerli(g.copy(bas = null)))
+    }
+
+    @Test fun mahyaUymayanHarf() {
+        assertEquals("ĞF", Mahya.uymayan("DOĞUM F"))
+        assertFalse(Gunler.gecerli(dogum.copy(mahya = "DOĞUM")))
+        assertTrue(Gunler.gecerli(dogum.copy(mahya = "NİCE YILLARA")))
+    }
+
     @Test fun yinelenenAileGunu() {
         assertTrue(Gunler.kaydet(dir, Din.hazir + dogum))
         assertEquals(listOf(dogum), Gunler.oku(dir)) // dosyada yalnız kullanıcının kaydı

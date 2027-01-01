@@ -4,10 +4,59 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MyG TV</title>
-<style>body{background:#0b101a;color:#d5deea;font-family:sans-serif;margin:24px}</style>
+<link rel="stylesheet" href="/panel.css">
 </head>
 <body>
-<h1>MyG TV</h1>
-<p>Bağlantı kuruldu. Yönetim ekranı henüz hazır değil.</p>
+<header><h1>MyG TV</h1></header>
+<nav>
+  <button type="button" class="secili">Özel günler</button>
+  <button type="button" hidden>Ekran</button>
+  <button type="button" hidden>Uygulamalar</button>
+  <button type="button" hidden>Resimler</button>
+  <button type="button" hidden>Yedek</button>
+</nav>
+<p id="durum" role="status" hidden></p>
+<button type="button" id="yeniden" hidden>Yeniden dene</button>
+
+<main id="icerik" hidden>
+  <div class="sutun">
+    <div class="dugmeler">
+      <button type="button" class="ana" id="yeni">Yeni gün</button>
+      <button type="button" id="dogum">Doğum günü</button>
+      <button type="button" id="evlilik">Evlilik yıldönümü</button>
+    </div>
+
+    <form id="form" class="kart" hidden novalidate>
+      <h2 id="form-baslik"></h2>
+      <label>Ad <input id="f-ad" maxlength="40" autocomplete="off"></label>
+      <label><span id="tarih-adi">Tarih</span> <input id="f-tarih" type="date" min="1900-01-01" max="2200-12-31"></label>
+      <label class="satir"><input id="f-heryil" type="checkbox"> Her yıl</label>
+      <label>Süre (gün) <input id="f-sure" type="number" min="1" max="30" inputmode="numeric"></label>
+      <label>Ekrandaki yazı <input id="f-yazi" maxlength="80" autocomplete="off"></label>
+      <small>Yaş ya da yıl sayısı için {n} yazın.</small>
+      <label>Minare ışık yazısı <input id="f-mahya" maxlength="40" autocomplete="off"></label>
+      <small id="mahya-hata" class="hata"></small>
+      <label class="satir"><input id="f-fisek" type="checkbox"> Havai fişek</label>
+      <p id="form-hata" class="hata"></p>
+      <div class="dugmeler">
+        <button type="submit" class="ana">Kaydet</button>
+        <button type="button" id="vazgec">Vazgeç</button>
+      </div>
+    </form>
+  </div>
+
+  <ul id="liste" class="sutun"></ul>
+
+  <section class="kart">
+    <h2>Sonraki yılların dini günleri</h2>
+    <div class="dugmeler">
+      <input id="oneri-yil" type="number" inputmode="numeric" aria-label="Yıl">
+      <button type="button" id="oner">Tarihleri öner</button>
+    </div>
+    <p id="oneri-uyari" class="uyari" hidden>Tahmini, Diyanet takviminden kontrol et.</p>
+    <ul id="oneriler"></ul>
+  </section>
+</main>
+<script src="/panel.js"></script>
 </body>
 </html>

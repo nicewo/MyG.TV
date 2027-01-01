@@ -29,7 +29,10 @@ class Yanit(val kod: Int, val govde: ByteArray, val tur: String = JSON_TURU) {
     }
 }
 
-/** Bir istek işleyicisi. [sinir] gövdenin en büyük boyutudur; [isle] IllegalArgumentException atarsa 400 döner. */
+/**
+ * Bir istek işleyicisi. [sinir] gövdenin en büyük boyutudur; [isle] IllegalArgumentException atarsa 400 döner.
+ * GET isteğinde [isle] gövde yerine `?` sonrasındaki sorguyu alır.
+ */
 class Yol(val yontem: String, val yol: String, val sinir: Int = PanelSunucu.GOVDE_SINIRI, val isle: (ByteArray) -> Yanit)
 
 /**
@@ -155,7 +158,7 @@ class PanelSunucu(
             okunan += n
         }
         return try {
-            hedef.isle(govde)
+            hedef.isle(if (yontem == "GET") ilk[1].substringAfter('?', "").toByteArray() else govde)
         } catch (e: IllegalArgumentException) {
             Yanit.hata(400, e.message ?: "Geçersiz veri")
         } catch (e: Exception) {
@@ -216,15 +219,23 @@ class PanelSunucu(
     }
 }
 
-/** `/`, `/api/gunler` ve `/api/ayarlar`. [gunlerYaz] kayıtlar sınırı aşarsa ya da yazılamazsa false döner. */
+/**
+ * Panel dosyaları ve `/api/` yolları. [dosya] `panel/` altındaki dosyayı okur;
+ * [gunlerYaz] kayıtlar sınırı aşarsa ya da yazılamazsa false döner.
+ */
 fun panelYollari(
-    sayfa: () -> ByteArray,
+    dosya: (String) -> ByteArray,
     gunlerOku: () -> List<OzelGun>,
     gunlerYaz: (List<OzelGun>) -> Boolean,
     ayarOku: () -> Ayarlar,
     ayarYaz: (Ayarlar) -> Unit,
+    oner: (Int) -> List<OzelGun> = { Gunler.oner(it) },
 ): List<Yol> = listOf(
-    Yol("GET", "/") { Yanit(200, sayfa(), "text/html; charset=utf-8") },
+    Yol("GET", "/") { Yanit(200, dosya("index.html"), "text/html; charset=utf-8") },
+    Yol("GET", "/panel.css") { Yanit(200, dosya("panel.css"), "text/css; charset=utf-8") },
+    Yol("GET", "/panel.js") { Yanit(200, dosya("panel.js"), "text/javascript; charset=utf-8") },
+    Yol("GET", "/api/hazir") { Yanit.json(Gunler.json(Din.hazir)) },
+    Yol("GET", "/api/oneri") { Yanit.json(Gunler.json(oner(Gunler.oneriYili(it.toString(Charsets.UTF_8))))) },
     Yol("GET", "/api/gunler") { Yanit.json(Gunler.json(gunlerOku())) },
     Yol("PUT", "/api/gunler") {
         require(gunlerYaz(gunleriCoz(it.toString(Charsets.UTF_8)))) { "Günler kaydedilemedi: en çok ${Gunler.EN_COK} değişiklik olabilir" }
